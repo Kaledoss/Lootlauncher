@@ -34,6 +34,7 @@ function render(s) {
   $('ram').value = String(s.settings.ramMb);
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
   $('dark').value = s.settings.darkLoading ? 'on' : 'off';
+  $('winmode').value = s.settings.windowMode || 'maximized';
   renderHotkeys();
   setRunning(s.running);
 }
@@ -123,6 +124,7 @@ document.addEventListener('keydown', (e) => {
 const save = (settings) => run(() => window.loot.saveSettings({ settings }));
 $('loothub').onchange = (e) => save({ loothub: e.target.value === 'on' });
 $('loothub-version').onchange = (e) => save({ loothubVersion: e.target.value });
+$('winmode').onchange = (e) => save({ windowMode: e.target.value });
 $('dark').onchange = (e) => save({ darkLoading: e.target.value === 'on' });
 $('ram').onchange = (e) => save({ ramMb: Number(e.target.value) });
 $('join').onchange = (e) => save({ autoJoin: e.target.value === 'yes' });

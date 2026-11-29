@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { Auth } = require('msmc');
@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS = {
   launcherVersion: 'latest', // 'latest' | 'latest-test' | Tag
   hotkeys: hotkeys.defaults(),
   darkLoading: true, // schwarzer statt roter Mojang-Ladebildschirm
+  windowMode: 'maximized', // Minecraft-Fenster beim Start: maximized | normal | fullscreen
   mods: mods.defaults(), // mitgebrachte Mods an/aus (siehe mods.js)
 };
 let store = Object.assign({ accounts: [], selected: null }, loadStore());
@@ -419,6 +420,18 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
       customArgs: bridge.jvmArgs(app.getVersion()),
       memory: { max: `${store.settings.ramMb}M`, min: '1024M' },
     };
+    // Fenster beim Start: maximiert (Loothub+ maximiert das Fenster; ohne Loothub+ wenigstens bildschirmgroß),
+    // normal oder Vollbild
+    if (store.settings.windowMode === 'fullscreen') {
+      opts.window = { fullscreen: true };
+    } else if (store.settings.windowMode !== 'normal') {
+      const d = screen.getPrimaryDisplay();
+      opts.window = {
+        width: Math.round(d.workAreaSize.width * d.scaleFactor),
+        height: Math.round(d.workAreaSize.height * d.scaleFactor * 0.94), // Platz für die Titelleiste
+      };
+      opts.customArgs = [...opts.customArgs, '-Dlootlauncher.window=maximized'];
+    }
     if (store.settings.autoJoin) opts.quickPlay = { type: 'multiplayer', identifier: cfg.server.address };
 
     const proc = await client.launch(opts);
