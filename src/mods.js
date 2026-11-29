@@ -23,7 +23,7 @@ const MODS = [
     match: matcher('malilib') },
   { id: 'litematica', label: 'Litematica', desc: 'Bauvorlagen (Schematics) anzeigen', requires: ['malilib'],
     match: matcher('litematica', ['litematica-printer']) },
-  { id: 'litematica-printer', label: 'Litematica Printer', desc: 'Setzt Blöcke der Vorlage (nach OPSUCHT-Regeln)',
+  { id: 'litematica-printer', label: 'Litematica Printer', desc: 'Setzt Blöcke der Vorlage – nach OPSUCHT-Regeln: Intervall mindestens 20, Reichweite höchstens 3',
     requires: ['litematica', 'malilib'], match: matcher('litematica-printer') },
   { id: 'placeholder-api', label: 'Text Placeholder API', desc: 'Bibliothek für Mod Menu', hidden: true,
     match: matcher('placeholder-api') },
