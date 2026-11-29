@@ -402,7 +402,8 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     client.on('close', (code) => {
       running = false;
       send('running', false);
-      log(code === 0 ? 'Minecraft wurde beendet.' : `Minecraft wurde mit Code ${code} beendet.`);
+      if (code === 0) log('Minecraft wurde beendet.');
+      else log('Minecraft ist abgestürzt. Den Absturzbericht findest du im Spielordner unter „crash-reports“.');
       if (applyWantedFromGame()) {
         setup.setModsEnabled(path.join(GAME_ROOT, 'mods'), store.settings.mods)
           .then(() => setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub)).catch(() => {});
