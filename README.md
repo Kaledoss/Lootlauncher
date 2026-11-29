@@ -29,13 +29,13 @@ Windows-Version bauen: `npm run dist` (Ergebnis in `dist/`).
 
 ## Neue Launcher-Version veröffentlichen
 
-1. In `package.json` die `version` erhöhen (z. B. `0.3.1`) und committen.
-2. Auf GitHub unter **Actions → Release → Run workflow** starten (alternativ Tag `v0.3.1` pushen).
-3. GitHub Actions baut die `Lootlauncher.exe` und legt das Release `v<version>` an.
-4. Installierte Launcher finden das Update beim nächsten Start, laden es im Hintergrund
-   und zeigen oben rechts „Jetzt neu starten“.
+Läuft automatisch: In `package.json` die `version` erhöhen (z. B. `0.4.1`), committen und auf `main` pushen.
+GitHub Actions merkt die neue Version, baut die `Lootlauncher.exe` und legt das Release `v0.4.1` an.
+Installierte Launcher finden das Update beim nächsten Start, laden es im Hintergrund
+und zeigen oben rechts „Jetzt neu starten“.
 
-Das Release-Tag muss die Version enthalten (`v0.3.1`) und eine `.exe` angehängt haben.
+Pushes ohne Versionsänderung lösen keinen Bau aus. Manuell starten geht unter Actions → Release → Run workflow.
+
 Selbstupdate funktioniert nur mit der fertigen `.exe`, nicht mit `npm start`.
 
 ## Gut zu wissen
