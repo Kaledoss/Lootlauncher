@@ -19,6 +19,8 @@ const STORE = path.join(BASE, 'lootlauncher.json');
 
 let win;
 let running = false;
+const APP_ID = 'net.looteria.lootlauncher';
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 // ---------- Speicher (Konten + Einstellungen) ----------
 function loadStore() {
@@ -102,6 +104,19 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  // Portable .exe: Windows startet eigentlich eine entpackte Kopie im Temp-Ordner. Ohne diese Angaben
+  // würde „An Taskleiste anheften“ auf diese Kopie zeigen, die nach dem Beenden verschwindet.
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (process.platform === 'win32' && exe) {
+    win.setAppDetails({
+      appId: APP_ID,
+      appIconPath: exe,
+      appIconIndex: 0,
+      relaunchCommand: `"${exe}"`,
+      relaunchDisplayName: 'Lootlauncher',
+    });
+  }
 }
 
 // ---------- IPC ----------
