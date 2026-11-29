@@ -7,65 +7,19 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <aside class="side">
+  <!-- Hauptbildschirm -->
+  <header class="top">
     <div class="brand">
       <div class="logo">L</div>
-      <div><h1>Lootlauncher</h1><span class="sub">für Loothub+</span></div>
+      <div><h1>Lootlauncher</h1><span class="sub" id="lversion"></span></div>
     </div>
-
-    <section class="block">
-      <label for="account">Konto</label>
-      <select id="account"></select>
-      <div class="row">
-        <button id="login" class="ghost">+ Konto hinzufügen</button>
-        <button id="logout" class="ghost danger" title="Ausgewähltes Konto entfernen">Entfernen</button>
-      </div>
-    </section>
-
-    <section class="block">
-      <label for="ram">Arbeitsspeicher</label>
-      <select id="ram">
-        <option value="2048">2 GB</option>
-        <option value="3072">3 GB</option>
-        <option value="4096">4 GB</option>
-        <option value="6144">6 GB</option>
-        <option value="8192">8 GB</option>
-        <option value="10240">10 GB</option>
-        <option value="12288">12 GB</option>
-        <option value="16384">16 GB</option>
-      </select>
-
-      <label for="loothub">Loothub+</label>
-      <select id="loothub">
-        <option value="on">Eingeschaltet</option>
-        <option value="off">Ausgeschaltet</option>
-      </select>
-
-      <label for="channel">Loothub+-Version</label>
-      <select id="channel">
-        <option value="stable">Stabil</option>
-        <option value="test">Testversionen</option>
-      </select>
-
-      <label for="join">Nach dem Start</label>
-      <select id="join">
-        <option value="yes">Direkt auf den Server</option>
-        <option value="no">Hauptmenü öffnen</option>
-      </select>
-    </section>
-
-    <div class="block foot">
-      <button id="update" class="ghost">Nach Updates suchen</button>
-      <button id="folder" class="ghost small">Spielordner öffnen</button>
-      <span id="lversion" class="sub"></span>
+    <div class="top-right">
+      <select id="account" title="Konto"></select>
+      <button id="open-settings" class="icon" title="Einstellungen" aria-label="Einstellungen">⚙</button>
     </div>
-  </aside>
+  </header>
 
   <main class="main">
-    <div id="lupdate" class="banner hidden">
-      <span id="lupdate-text"></span>
-      <button id="lupdate-btn" class="mini">Jetzt neu starten</button>
-    </div>
     <div class="hero">
       <p class="eyebrow" id="server">OPSUCHT</p>
       <h2>Bereit für den nächsten Loot?</h2>
@@ -77,9 +31,79 @@
         <div id="log" class="log">Bereit.</div>
         <div class="bar"><div id="fill"></div></div>
       </div>
-      <button id="play" class="play">Spielen</button>
+      <div class="actions">
+        <button id="play-noupdate" class="secondary" title="Startet mit den installierten Versionen, ohne nach Updates zu suchen">Ohne Update spielen</button>
+        <button id="play-update" class="play" title="Sucht nach Updates für Mods und Loothub+ und startet dann">Aktualisieren &amp; spielen</button>
+      </div>
     </div>
   </main>
+
+  <!-- Einstellungen -->
+  <div id="settings" class="overlay hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Einstellungen</h3>
+        <button id="close-settings" class="icon" aria-label="Schließen">✕</button>
+      </div>
+
+      <section>
+        <h4>Konten</h4>
+        <div class="row">
+          <button id="login" class="ghost">+ Konto hinzufügen</button>
+          <button id="logout" class="ghost danger">Ausgewähltes Konto entfernen</button>
+        </div>
+      </section>
+
+      <section>
+        <h4>Loothub+</h4>
+        <label for="loothub">Loothub+ nutzen</label>
+        <select id="loothub">
+          <option value="on">Eingeschaltet</option>
+          <option value="off">Ausgeschaltet</option>
+        </select>
+        <label for="loothub-version">Version</label>
+        <select id="loothub-version"></select>
+        <p class="hint" id="loothub-hint"></p>
+      </section>
+
+      <section>
+        <h4>Spiel</h4>
+        <label for="ram">Arbeitsspeicher</label>
+        <select id="ram">
+          <option value="2048">2 GB</option>
+          <option value="3072">3 GB</option>
+          <option value="4096">4 GB</option>
+          <option value="6144">6 GB</option>
+          <option value="8192">8 GB</option>
+          <option value="10240">10 GB</option>
+          <option value="12288">12 GB</option>
+          <option value="16384">16 GB</option>
+        </select>
+        <label for="join">Nach dem Start</label>
+        <select id="join">
+          <option value="yes">Direkt auf den Server</option>
+          <option value="no">Hauptmenü öffnen</option>
+        </select>
+        <button id="folder" class="ghost">Spielordner öffnen</button>
+      </section>
+
+      <section>
+        <h4>Launcher</h4>
+        <label for="launcher-version">Version</label>
+        <select id="launcher-version"></select>
+        <p class="hint">Bei einer Änderung lädt der Launcher die Version sofort und startet neu.</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- Launcher-Update -->
+  <div id="lupdate" class="overlay hidden">
+    <div class="update-box">
+      <div class="logo big">L</div>
+      <p id="lupdate-text">Launcher wird aktualisiert …</p>
+      <div class="bar"><div id="lupdate-fill"></div></div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

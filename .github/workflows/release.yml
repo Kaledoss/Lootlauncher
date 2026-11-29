@@ -2,6 +2,7 @@
 #
 # Läuft bei jedem Push auf main, der package.json ändert. Gibt es zur Version in
 # package.json (z. B. 0.4.1 → v0.4.1) noch kein Release, wird gebaut und veröffentlicht.
+# Testversionen bekommen einen Zusatz, z. B. 0.5.1-test.1, und werden als Pre-Release markiert.
 # Ist die Version schon veröffentlicht, passiert nichts.
 # Manuell starten geht weiterhin unter Actions → Release → „Run workflow“.
 name: Release
@@ -33,6 +34,8 @@ jobs:
         run: |
           V=$(node -p "require('./package.json').version")
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          # Versionen mit Zusatz (z. B. 0.5.1-test.1) werden als Testversion (Pre-Release) veröffentlicht.
+          if [[ "$V" == *-* ]]; then echo "pre=true" >> "$GITHUB_OUTPUT"; else echo "pre=false" >> "$GITHUB_OUTPUT"; fi
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "v$V ist schon veröffentlicht – nichts zu tun."
             echo "exists=true" >> "$GITHUB_OUTPUT"
@@ -54,3 +57,4 @@ jobs:
         if: steps.v.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_PRE_RELEASE: ${{ steps.v.outputs.pre }}

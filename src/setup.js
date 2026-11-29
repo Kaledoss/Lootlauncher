@@ -6,6 +6,7 @@ const path = require('path');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const cfg = require('./config');
+const versions = require('./versions');
 
 const UA = { 'User-Agent': 'Lootlauncher/0.2 (github.com/Kaledoss)' };
 
@@ -82,24 +83,43 @@ async function ensureFabric(root, log) {
   return { id, loader, isNew };
 }
 
+// Bereits installierte Fabric-Version (für „Ohne Update spielen“).
+function installedFabric(root) {
+  const dir = path.join(root, 'versions');
+  try {
+    const ids = fs.readdirSync(dir).filter((n) => n.startsWith('fabric-loader-') && n.endsWith(`-${cfg.minecraftVersion}`)
+      && fs.existsSync(path.join(dir, n, `${n}.json`)));
+    return ids.sort().pop() || null;
+  } catch { return null; }
+}
+
 // ---------- Mods ----------
-// Ersetzt alte Versionen einer Mod (erkannt am Dateinamen-Präfix) durch die neue.
-async function placeMod(modsDir, prefix, fileName, url, log, label) {
+// Erkennt die Dateien einer Mod am Namensanfang. "exclude" verhindert Verwechslungen,
+// z. B. damit "sodium" nicht auch "sodium-extra" erfasst.
+const matcher = (prefix, exclude = []) => (name) => {
+  const n = name.toLowerCase();
+  return n.startsWith(prefix) && !exclude.some((x) => n.startsWith(x));
+};
+
+// Ersetzt alte Versionen einer Mod durch die neue.
+async function placeMod(modsDir, match, fileName, url, log, label) {
   await fsp.mkdir(modsDir, { recursive: true });
   const target = path.join(modsDir, fileName);
-  if (fs.existsSync(target)) return false;
-  log(`Lade ${label} herunter …`);
-  await download(url, target);
+  const isNew = !fs.existsSync(target);
+  if (isNew) {
+    log(`Lade ${label} herunter …`);
+    await download(url, target);
+  }
   for (const f of await fsp.readdir(modsDir)) {
-    if (f !== fileName && f.toLowerCase().startsWith(prefix) && f.endsWith('.jar')) {
+    if (f !== fileName && match(f) && /\.jar(\.disabled)?$/i.test(f)) {
       await fsp.rm(path.join(modsDir, f), { force: true });
     }
   }
-  return true;
+  return isNew;
 }
 
 // Lädt die neueste passende Version eines Modrinth-Projekts (z. B. fabric-api, sodium, iris).
-async function ensureModrinth(modsDir, slug, prefix, label, log) {
+async function ensureModrinth(modsDir, slug, match, label, log) {
   const q = encodeURIComponent(JSON.stringify([cfg.minecraftVersion]));
   const versions = await getJson(
     `https://api.modrinth.com/v2/project/${slug}/version?game_versions=${q}&loaders=%5B%22fabric%22%5D`,
@@ -107,22 +127,23 @@ async function ensureModrinth(modsDir, slug, prefix, label, log) {
   const v = versions.find((x) => x.version_type === 'release') || versions[0];
   if (!v) throw new Error(`Keine ${label}-Version für ${cfg.minecraftVersion} gefunden.`);
   const f = v.files.find((x) => x.primary) || v.files[0];
-  const isNew = await placeMod(modsDir, prefix, f.filename, f.url, log, `${label} ${v.version_number}`);
+  const isNew = await placeMod(modsDir, match, f.filename, f.url, log, `${label} ${v.version_number}`);
   return { version: v.version_number, isNew, label };
 }
 
-// Mods, die immer mitinstalliert werden. Sodium ist Voraussetzung für Iris.
+// Mods, die immer mitinstalliert werden. Sodium ist Voraussetzung für Iris und Sodium Extra.
 const BUILTIN_MODS = [
-  { slug: 'fabric-api', prefix: 'fabric-api', label: 'Fabric API' },
-  { slug: 'sodium', prefix: 'sodium', label: 'Sodium' },
-  { slug: 'iris', prefix: 'iris', label: 'Iris Shaders' },
+  { slug: 'fabric-api', match: matcher('fabric-api'), label: 'Fabric API' },
+  { slug: 'sodium', match: matcher('sodium', ['sodium-extra']), label: 'Sodium' },
+  { slug: 'sodium-extra', match: matcher('sodium-extra'), label: 'Sodium Extra' },
+  { slug: 'iris', match: matcher('iris'), label: 'Iris Shaders' },
 ];
 
 async function ensureBuiltinMods(modsDir, log) {
   const results = [];
   for (const m of BUILTIN_MODS) {
     try {
-      results.push(await ensureModrinth(modsDir, m.slug, m.prefix, m.label, log));
+      results.push(await ensureModrinth(modsDir, m.slug, m.match, m.label, log));
     } catch (e) {
       if (m.slug === 'fabric-api') throw e; // ohne Fabric API geht nichts
       log(`${m.label} übersprungen: ${e.message}`);
@@ -130,6 +151,14 @@ async function ensureBuiltinMods(modsDir, log) {
   }
   await fsp.mkdir(path.join(path.dirname(modsDir), 'shaderpacks'), { recursive: true });
   return results;
+}
+
+// Sind Fabric API, Sodium und Iris schon im mods-Ordner?
+function builtinModsPresent(modsDir) {
+  try {
+    const files = fs.readdirSync(modsDir).filter((f) => f.toLowerCase().endsWith('.jar'));
+    return BUILTIN_MODS.every((m) => files.some((f) => m.match(f)));
+  } catch { return false; }
 }
 
 // Loothub+ an- oder ausschalten: deaktivierte Datei bekommt die Endung .disabled,
@@ -151,16 +180,42 @@ async function setLoothubEnabled(modsDir, enabled) {
   }
 }
 
-// Holt die neueste Loothub+-Version. Mit includeTests auch Testversionen (Pre-Releases).
-async function ensureLoothub(modsDir, log, includeTests) {
-  const releases = await getJson(`https://api.github.com/repos/${cfg.loothubRepo}/releases?per_page=20`,
+// ---------- Loothub+-Versionen ----------
+const jarOf = (rel) => rel.assets.find((a) => a.name.endsWith('.jar') && !/sources|dev/i.test(a.name));
+
+let releaseCache = { at: 0, list: [] };
+async function loothubReleases() {
+  if (Date.now() - releaseCache.at < 5 * 60 * 1000 && releaseCache.list.length) return releaseCache.list;
+  const releases = await getJson(`https://api.github.com/repos/${cfg.loothubRepo}/releases?per_page=40`,
     { Accept: 'application/vnd.github+json' });
-  const rel = releases.find((r) => !r.draft && (includeTests || !r.prerelease));
-  if (!rel) throw new Error('Kein Loothub+-Release auf GitHub gefunden.');
-  const asset = rel.assets.find((a) => a.name.endsWith('.jar') && !/sources|dev/i.test(a.name));
-  if (!asset) throw new Error(`Release ${rel.tag_name} enthält keine .jar-Datei.`);
-  const isNew = await placeMod(modsDir, 'loothub', asset.name, asset.browser_download_url, log, `Loothub+ ${rel.tag_name}`);
-  if (!isNew) log(`Loothub+ ${rel.tag_name} ist aktuell.`);
+  const list = releases.filter((r) => !r.draft && jarOf(r));
+  releaseCache = { at: Date.now(), list };
+  return list;
+}
+
+// Für das Einstellungsmenü: die letzten 3 stabilen und die letzten 2 Testversionen.
+async function listLoothubVersions() {
+  return versions.summarize(await loothubReleases());
+}
+
+// Installiert Loothub+. choice = 'latest' (neueste stabile), 'latest-test' (neueste inkl. Testversionen)
+// oder ein Release-Tag. Mit update=false wird nur geladen, wenn nichts oder eine andere als die
+// fest gewählte Version installiert ist.
+async function ensureLoothub(modsDir, log, choice = 'latest', { update = true } = {}) {
+  const installed = installedLoothub(modsDir);
+  if (!update && installed) {
+    const pinned = choice !== 'latest' && choice !== 'latest-test';
+    if (!pinned || versions.same(installed, choice)) return { version: installed, isNew: false };
+  }
+  const rel = versions.pickRelease(await loothubReleases(), choice);
+  if (!rel) {
+    throw new Error(choice.startsWith('latest')
+      ? 'Kein passendes Loothub+-Release auf GitHub gefunden.'
+      : `Loothub+ ${choice} gibt es auf GitHub nicht mehr.`);
+  }
+  const asset = jarOf(rel);
+  const isNew = await placeMod(modsDir, matcher('loothub'), asset.name, asset.browser_download_url, log, `Loothub+ ${rel.tag_name}`);
+  if (!isNew) log(`Loothub+ ${rel.tag_name} ist installiert.`);
   return { version: rel.tag_name, isNew };
 }
 
@@ -174,4 +229,7 @@ function installedLoothub(modsDir) {
   } catch { return null; }
 }
 
-module.exports = { ensureJava, ensureFabric, ensureBuiltinMods, ensureLoothub, setLoothubEnabled, installedLoothub };
+module.exports = {
+  ensureJava, ensureFabric, ensureBuiltinMods, ensureLoothub, listLoothubVersions,
+  setLoothubEnabled, installedLoothub, installedFabric, builtinModsPresent,
+};

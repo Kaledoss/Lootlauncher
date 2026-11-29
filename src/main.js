@@ -23,11 +23,20 @@ function saveStore(s) {
   fs.mkdirSync(BASE, { recursive: true });
   fs.writeFileSync(STORE, JSON.stringify(s, null, 2));
 }
-let store = Object.assign(
-  { accounts: [], selected: null, settings: { ramMb: cfg.defaultRamMb, testVersions: false, autoJoin: true, loothub: true } },
-  loadStore(),
-);
-store.settings = { loothub: true, ...store.settings }; // ältere Speicherstände ergänzen
+const DEFAULT_SETTINGS = {
+  ramMb: cfg.defaultRamMb,
+  autoJoin: true,
+  loothub: true,
+  loothubVersion: 'latest', // 'latest' | 'latest-test' | Tag
+  launcherVersion: 'latest', // 'latest' | 'latest-test' | Tag
+};
+let store = Object.assign({ accounts: [], selected: null }, loadStore());
+// ältere Speicherstände übernehmen (früher: testVersions an/aus)
+if (store.settings && store.settings.testVersions && !store.settings.loothubVersion) {
+  store.settings.loothubVersion = 'latest-test';
+}
+store.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
+delete store.settings.testVersions;
 
 // Refresh-Token wird mit dem Schlüsselbund des Betriebssystems verschlüsselt.
 const enc = (t) => safeStorage.isEncryptionAvailable()
@@ -46,6 +55,7 @@ function publicState() {
     mcVersion: cfg.minecraftVersion,
     running,
     loothubVersion: setup.installedLoothub(path.join(GAME_ROOT, 'mods')),
+    launcherVersion: app.getVersion(),
   };
 }
 
@@ -92,6 +102,8 @@ ipcMain.handle('settings', async (_e, s) => {
   if (s.settings && 'loothub' in s.settings && !running) {
     await setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub);
   }
+  // Andere Launcher-Version gewählt → sofort holen und neu starten (nicht während Minecraft läuft).
+  if (s.settings && 'launcherVersion' in s.settings && !running) checkLauncherUpdate(true);
   return publicState();
 });
 
@@ -100,26 +112,17 @@ ipcMain.handle('open-folder', () => {
   shell.openPath(GAME_ROOT);
 });
 
-// Prüft Fabric, Fabric API und Loothub+ auf neue Versionen, ohne das Spiel zu starten.
-ipcMain.handle('update', async () => {
-  if (running) throw new Error('Während Minecraft läuft, kann nicht aktualisiert werden.');
-  const modsDir = path.join(GAME_ROOT, 'mods');
-  const changed = [];
-  log('Suche nach Updates …');
-  checkLauncherUpdate();
-  const fabric = await setup.ensureFabric(GAME_ROOT, log);
-  if (fabric.isNew) changed.push(`Fabric Loader ${fabric.loader}`);
-  for (const m of await setup.ensureBuiltinMods(modsDir, log)) {
-    if (m.isNew) changed.push(`${m.label} ${m.version}`);
-  }
-  if (store.settings.loothub) {
-    const lh = await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
-    if (lh.isNew) changed.push(`Loothub+ ${lh.version}`);
-  }
-  return { changed, state: publicState() };
+// Versionslisten für das Einstellungsmenü (letzte 3 stabile, letzte 2 Testversionen).
+ipcMain.handle('versions', async () => {
+  const safe = (p) => p.then((v) => v, (e) => ({ error: String(e.message || e) }));
+  const [loothub, launcher] = await Promise.all([
+    safe(setup.listLoothubVersions()),
+    safe(selfUpdate.listVersions()),
+  ]);
+  return { loothub, launcher };
 });
 
-ipcMain.handle('play', async () => {
+ipcMain.handle('play', async (_e, { update = true } = {}) => {
   if (running) return;
   const acc = store.accounts.find((a) => a.uuid === store.selected);
   if (!acc) throw new Error('Bitte zuerst mit einem Microsoft-Konto anmelden.');
@@ -133,19 +136,24 @@ ipcMain.handle('play', async () => {
     saveStore(store);
 
     const java = await setup.ensureJava(BASE, log, progress);
-    const fabricId = (await setup.ensureFabric(GAME_ROOT, log)).id;
     const modsDir = path.join(GAME_ROOT, 'mods');
-    await setup.ensureBuiltinMods(modsDir, log);
+
+    // Fabric + eingebaute Mods: mit Update immer prüfen, ohne Update nur wenn etwas fehlt.
+    let fabricId = update ? null : setup.installedFabric(GAME_ROOT);
+    if (!fabricId) fabricId = (await setup.ensureFabric(GAME_ROOT, log)).id;
+    if (update || !setup.builtinModsPresent(modsDir)) await setup.ensureBuiltinMods(modsDir, log);
+
     await setup.setLoothubEnabled(modsDir, store.settings.loothub);
     if (store.settings.loothub) {
       try {
-        await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
+        await setup.ensureLoothub(modsDir, log, store.settings.loothubVersion, { update });
       } catch (e) {
-        log(`Loothub+-Update übersprungen: ${e.message}`);
+        log(`Loothub+ übersprungen: ${e.message}`);
       }
     } else {
       log('Loothub+ ist ausgeschaltet.');
     }
+    send('state', publicState());
 
     log('Lade Minecraft-Dateien …');
     const client = new Client();
@@ -181,10 +189,12 @@ ipcMain.handle('play', async () => {
 });
 
 // ---------- Launcher-Selbstupdate (GitHub-Releases von Kaledoss/Lootlauncher) ----------
-const checkLauncherUpdate = () => selfUpdate.check((u) => send('launcher-update', { ...u, current: app.getVersion() }));
+const checkLauncherUpdate = (autoInstall = true) => selfUpdate.check(
+  (u) => send('launcher-update', { ...u, current: app.getVersion() }),
+  { choice: store.settings.launcherVersion, autoInstall },
+);
 
 ipcMain.handle('launcher-update-state', () => ({ ...selfUpdate.getState(), current: app.getVersion() }));
-ipcMain.handle('launcher-check', () => checkLauncherUpdate());
 ipcMain.handle('launcher-install', () => {
   if (running) throw new Error('Bitte erst Minecraft beenden.');
   selfUpdate.install();
@@ -192,6 +202,7 @@ ipcMain.handle('launcher-install', () => {
 
 app.whenReady().then(() => {
   createWindow();
-  win.webContents.once('did-finish-load', () => checkLauncherUpdate());
+  // Beim Start: passende Launcher-Version holen und direkt installieren.
+  win.webContents.once('did-finish-load', () => checkLauncherUpdate(true));
 });
 app.on('window-all-closed', () => app.quit());
