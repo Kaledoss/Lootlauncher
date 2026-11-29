@@ -97,6 +97,7 @@ function createWindow() {
     width: 1000, height: 620, minWidth: 860, minHeight: 540,
     backgroundColor: '#14100c',
     title: 'Lootlauncher',
+    icon: path.join(__dirname, 'renderer', 'img', 'crown.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });

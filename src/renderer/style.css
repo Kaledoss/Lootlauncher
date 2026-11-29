@@ -23,12 +23,8 @@ option { color: var(--text); background: var(--bg); }
 /* Kopfzeile */
 .top { display: flex; justify-content: space-between; align-items: center; padding: 18px 28px; }
 .brand { display: flex; gap: 12px; align-items: center; }
-.logo {
-  width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center;
-  font-weight: 800; font-size: 24px; color: #2a1c08;
-  background: linear-gradient(145deg, var(--gold), var(--gold-2));
-}
-.logo.big { width: 72px; height: 72px; font-size: 38px; border-radius: 16px; }
+.logo { width: 48px; height: 48px; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(232,176,75,.35)); }
+.logo.big { width: 88px; height: 88px; }
 h1 { font-size: 19px; }
 .sub { color: var(--muted); font-size: 12px; }
 .top-right { display: flex; gap: 10px; align-items: center; }

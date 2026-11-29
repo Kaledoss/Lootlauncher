@@ -2,7 +2,7 @@
   "name": "lootlauncher",
   "productName": "Lootlauncher",
   "version": "0.0.3",
-  "description": "Prototyp: Minecraft-Launcher für Loothub+ auf OPSUCHT",
+  "description": "Minecraft-Launcher für Loothub+ auf OPSUCHT",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -25,7 +25,7 @@
     "productName": "Lootlauncher",
     "win": {
       "target": "portable",
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico"
     },
     "publish": [
       {
