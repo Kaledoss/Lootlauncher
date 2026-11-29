@@ -20,12 +20,13 @@ function render(s) {
   $('channel').value = s.settings.testVersions ? 'test' : 'stable';
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
   $('server').textContent = s.server.name;
-  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · Loothub+`;
+  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · Loothub+ ${s.loothubVersion || '(noch nicht installiert)'}`;
   setRunning(s.running);
 }
 
 function setRunning(r) {
   $('play').disabled = r;
+  $('update').disabled = r;
   $('play').textContent = r ? 'Läuft …' : 'Spielen';
 }
 
@@ -40,6 +41,15 @@ $('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.
 $('ram').onchange = (e) => run(() => window.loot.saveSettings({ settings: { ramMb: Number(e.target.value) } }));
 $('channel').onchange = (e) => run(() => window.loot.saveSettings({ settings: { testVersions: e.target.value === 'test' } }));
 $('join').onchange = (e) => run(() => window.loot.saveSettings({ settings: { autoJoin: e.target.value === 'yes' } }));
+$('update').onclick = async () => {
+  $('update').disabled = true;
+  $('play').disabled = true;
+  try {
+    const r = await window.loot.update();
+    setLog(r.changed.length ? `Aktualisiert: ${r.changed.join(', ')}` : 'Alles ist auf dem neuesten Stand.');
+    render(r.state);
+  } catch (e) { setLog(clean(e), true); setRunning(false); }
+};
 $('folder').onclick = () => window.loot.openFolder();
 $('play').onclick = async () => {
   $('fill').style.width = '0';

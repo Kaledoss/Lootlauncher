@@ -43,6 +43,7 @@ function publicState() {
     server: cfg.server,
     mcVersion: cfg.minecraftVersion,
     running,
+    loothubVersion: setup.installedLoothub(path.join(GAME_ROOT, 'mods')),
   };
 }
 
@@ -94,6 +95,21 @@ ipcMain.handle('open-folder', () => {
   shell.openPath(GAME_ROOT);
 });
 
+// Prüft Fabric, Fabric API und Loothub+ auf neue Versionen, ohne das Spiel zu starten.
+ipcMain.handle('update', async () => {
+  if (running) throw new Error('Während Minecraft läuft, kann nicht aktualisiert werden.');
+  const modsDir = path.join(GAME_ROOT, 'mods');
+  const changed = [];
+  log('Suche nach Updates …');
+  const fabric = await setup.ensureFabric(GAME_ROOT, log);
+  if (fabric.isNew) changed.push(`Fabric Loader ${fabric.loader}`);
+  const api = await setup.ensureFabricApi(modsDir, log);
+  if (api.isNew) changed.push(`Fabric API ${api.version}`);
+  const lh = await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
+  if (lh.isNew) changed.push(`Loothub+ ${lh.version}`);
+  return { changed, state: publicState() };
+});
+
 ipcMain.handle('play', async () => {
   if (running) return;
   const acc = store.accounts.find((a) => a.uuid === store.selected);
@@ -108,7 +124,7 @@ ipcMain.handle('play', async () => {
     saveStore(store);
 
     const java = await setup.ensureJava(BASE, log, progress);
-    const fabricId = await setup.ensureFabric(GAME_ROOT, log);
+    const fabricId = (await setup.ensureFabric(GAME_ROOT, log)).id;
     const modsDir = path.join(GAME_ROOT, 'mods');
     await setup.ensureFabricApi(modsDir, log);
     try {

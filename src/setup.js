@@ -7,7 +7,7 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const cfg = require('./config');
 
-const UA = { 'User-Agent': 'Lootlauncher/0.1 (github.com/Kaledoss)' };
+const UA = { 'User-Agent': 'Lootlauncher/0.2 (github.com/Kaledoss)' };
 
 async function getJson(url, headers = {}) {
   const res = await fetch(url, { headers: { ...UA, ...headers } });
@@ -72,13 +72,14 @@ async function ensureFabric(root, log) {
   const loader = (loaders.find((l) => l.loader.stable) || loaders[0]).loader.version;
   const id = `fabric-loader-${loader}-${mc}`;
   const file = path.join(root, 'versions', id, `${id}.json`);
-  if (!fs.existsSync(file)) {
+  const isNew = !fs.existsSync(file);
+  if (isNew) {
     log(`Installiere Fabric Loader ${loader} …`);
     const profile = await getJson(`https://meta.fabricmc.net/v2/versions/loader/${mc}/${loader}/profile/json`);
     await fsp.mkdir(path.dirname(file), { recursive: true });
     await fsp.writeFile(file, JSON.stringify(profile, null, 2));
   }
-  return id;
+  return { id, loader, isNew };
 }
 
 // ---------- Mods ----------
@@ -104,7 +105,8 @@ async function ensureFabricApi(modsDir, log) {
   );
   if (!versions.length) throw new Error(`Keine Fabric API für ${cfg.minecraftVersion} gefunden.`);
   const f = versions[0].files.find((x) => x.primary) || versions[0].files[0];
-  await placeMod(modsDir, 'fabric-api', f.filename, f.url, log, `Fabric API ${versions[0].version_number}`);
+  const isNew = await placeMod(modsDir, 'fabric-api', f.filename, f.url, log, `Fabric API ${versions[0].version_number}`);
+  return { version: versions[0].version_number, isNew };
 }
 
 // Holt die neueste Loothub+-Version. Mit includeTests auch Testversionen (Pre-Releases).
@@ -117,7 +119,17 @@ async function ensureLoothub(modsDir, log, includeTests) {
   if (!asset) throw new Error(`Release ${rel.tag_name} enthält keine .jar-Datei.`);
   const isNew = await placeMod(modsDir, 'loothub', asset.name, asset.browser_download_url, log, `Loothub+ ${rel.tag_name}`);
   if (!isNew) log(`Loothub+ ${rel.tag_name} ist aktuell.`);
-  return rel.tag_name;
+  return { version: rel.tag_name, isNew };
 }
 
-module.exports = { ensureJava, ensureFabric, ensureFabricApi, ensureLoothub };
+// Liest die installierte Loothub+-Version aus dem Dateinamen der .jar.
+function installedLoothub(modsDir) {
+  try {
+    const f = fs.readdirSync(modsDir).find((n) => n.toLowerCase().startsWith('loothub') && n.endsWith('.jar'));
+    if (!f) return null;
+    const m = f.match(/(\d+\.\d+\.\d+[\w.-]*?)\.jar$/);
+    return m ? m[1] : f.replace(/\.jar$/, '');
+  } catch { return null; }
+}
+
+module.exports = { ensureJava, ensureFabric, ensureFabricApi, ensureLoothub, installedLoothub };
