@@ -34,7 +34,6 @@ function render(s) {
   $('ram').value = String(s.settings.ramMb);
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
   $('dark').value = s.settings.darkLoading ? 'on' : 'off';
-  renderModList();
   renderHotkeys();
   setRunning(s.running);
 }
@@ -137,33 +136,6 @@ $('login').onclick = () => {
   run(window.loot.login).then(() => setLog('Angemeldet.'));
 };
 $('logout').onclick = () => run(window.loot.logout);
-
-// ---------- Mods an/aus ----------
-function renderModList() {
-  if (!state || !state.modList) return;
-  const names = Object.fromEntries(state.modList.map((m) => [m.id, m.label]));
-  const rows = state.modList.map((m) => {
-    const row = document.createElement('div');
-    row.className = 'modrow';
-    const info = document.createElement('div');
-    info.append(Object.assign(document.createElement('div'), { className: 'mname', textContent: m.label }));
-    const need = m.requires.length ? ` · braucht ${m.requires.map((r) => names[r] || r).join(', ')}` : '';
-    info.append(Object.assign(document.createElement('div'), { className: 'mdesc', textContent: m.desc + need }));
-    const sel = document.createElement('select');
-    if (m.locked) {
-      sel.add(new Option('Immer an', 'on'));
-      sel.disabled = true;
-    } else {
-      sel.add(new Option('An', 'on'));
-      sel.add(new Option('Aus', 'off'));
-      sel.value = state.settings.mods[m.id] !== false ? 'on' : 'off';
-      sel.onchange = () => run(() => window.loot.saveSettings({ modToggle: { id: m.id, on: sel.value === 'on' } }));
-    }
-    row.append(info, sel);
-    return row;
-  });
-  $('mod-list').replaceChildren(...rows);
-}
 
 // ---------- Hotkeys ----------
 // Physische Taste (KeyboardEvent.code) → Minecraft-Name. Wie in Minecraft ist die Position
