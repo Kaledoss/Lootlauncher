@@ -1,12 +1,13 @@
 {
   "name": "lootlauncher",
   "productName": "Lootlauncher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Prototyp: Minecraft-Launcher für Loothub+ auf OPSUCHT",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win portable",
+    "release": "electron-builder --win portable --publish always"
   },
   "license": "MIT",
   "dependencies": {
@@ -21,6 +22,25 @@
   },
   "build": {
     "appId": "net.looteria.lootlauncher",
-    "win": { "target": "nsis" }
+    "productName": "Lootlauncher",
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Kaledoss",
+        "repo": "Lootlauncher",
+        "releaseType": "release"
+      }
+    ],
+    "portable": {
+      "artifactName": "Lootlauncher.exe"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kaledoss/Lootlauncher.git"
   }
 }

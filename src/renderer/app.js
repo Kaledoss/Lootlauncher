@@ -60,4 +60,17 @@ window.loot.on('log', (m) => setLog(m));
 window.loot.on('progress', (p) => { $('fill').style.width = `${Math.round(p * 100)}%`; });
 window.loot.on('running', setRunning);
 
+// ---------- Launcher-Update ----------
+function renderLauncherUpdate(u) {
+  const box = $('lupdate'), text = $('lupdate-text'), btn = $('lupdate-btn');
+  if (u.current) $('lversion').textContent = `Lootlauncher ${u.current}`;
+  const show = (t, withBtn) => { box.classList.remove('hidden'); text.textContent = t; btn.classList.toggle('hidden', !withBtn); };
+  if (u.status === 'downloading') show(`Launcher-Update ${u.version} wird geladen … ${u.percent ?? 0} %`, false);
+  else if (u.status === 'ready') show(`Launcher-Update ${u.version} ist bereit.`, true);
+  else box.classList.add('hidden');
+}
+$('lupdate-btn').onclick = () => window.loot.launcherInstall().catch((e) => setLog(clean(e), true));
+window.loot.on('launcher-update', renderLauncherUpdate);
+window.loot.launcherState().then(renderLauncherUpdate);
+
 window.loot.getState().then(render);

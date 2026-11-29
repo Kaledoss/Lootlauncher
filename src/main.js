@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { Auth } = require('msmc');
 const { Client } = require('minecraft-launcher-core');
+const selfUpdate = require('./selfupdate');
 const cfg = require('./config');
 const setup = require('./setup');
 
@@ -101,6 +102,7 @@ ipcMain.handle('update', async () => {
   const modsDir = path.join(GAME_ROOT, 'mods');
   const changed = [];
   log('Suche nach Updates …');
+  checkLauncherUpdate();
   const fabric = await setup.ensureFabric(GAME_ROOT, log);
   if (fabric.isNew) changed.push(`Fabric Loader ${fabric.loader}`);
   const api = await setup.ensureFabricApi(modsDir, log);
@@ -166,5 +168,18 @@ ipcMain.handle('play', async () => {
   }
 });
 
-app.whenReady().then(createWindow);
+// ---------- Launcher-Selbstupdate (GitHub-Releases von Kaledoss/Lootlauncher) ----------
+const checkLauncherUpdate = () => selfUpdate.check((u) => send('launcher-update', { ...u, current: app.getVersion() }));
+
+ipcMain.handle('launcher-update-state', () => ({ ...selfUpdate.getState(), current: app.getVersion() }));
+ipcMain.handle('launcher-check', () => checkLauncherUpdate());
+ipcMain.handle('launcher-install', () => {
+  if (running) throw new Error('Bitte erst Minecraft beenden.');
+  selfUpdate.install();
+});
+
+app.whenReady().then(() => {
+  createWindow();
+  win.webContents.once('did-finish-load', () => checkLauncherUpdate());
+});
 app.on('window-all-closed', () => app.quit());
