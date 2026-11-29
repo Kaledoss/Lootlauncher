@@ -52,7 +52,8 @@ async function play(update) {
 }
 $('play-update').onclick = () => play(true);
 $('play-noupdate').onclick = () => play(false);
-$('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.target.value }));
+$('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.target.value }))
+  .then(() => { friendsData = null; loadFriends(true); });
 
 const prettyShader = (n) => n.replace(/\.zip$/i, '').replace(/[_]+/g, ' ');
 
@@ -96,13 +97,13 @@ async function loadVersions() {
   $('loothub-hint').classList.toggle('error', Boolean(e1 || e2));
 }
 
-$('open-settings').onclick = () => { $('settings').classList.remove('hidden'); loadVersions(); loadShaders(); };
+$('open-settings').onclick = () => { $('friends').classList.add('hidden'); $('settings').classList.remove('hidden'); loadVersions(); loadShaders(); };
 $('close-settings').onclick = () => { listening = null; $('settings').classList.add('hidden'); };
 $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').classList.add('hidden'); };
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('browser').classList.contains('hidden')) $('browser').classList.add('hidden');
-  else $('settings').classList.add('hidden');
+  else { $('settings').classList.add('hidden'); $('friends').classList.add('hidden'); }
 });
 
 const save = (settings) => run(() => window.loot.saveSettings({ settings }));
@@ -347,6 +348,116 @@ window.loot.on('shader-progress', ({ id, p }) => {
   if (b && b.disabled) b.textContent = `Lädt … ${Math.round(p * 100)} %`;
 });
 
+// ---------- Freunde (dieselbe Liste wie in Loothub+) ----------
+let friendsData = null;
+let friendsBusy = false;
+const friendsHint = (msg, err = false) => {
+  $('friends-hint').textContent = msg || '';
+  $('friends-hint').classList.toggle('error', err);
+};
+function ago(ms) {
+  if (!ms) return 'Offline';
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 60) return `Zuletzt online vor ${Math.max(m, 1)} Min.`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `Zuletzt online vor ${h} Std.`;
+  return `Zuletzt online am ${new Date(ms).toLocaleDateString('de-DE')}`;
+}
+function friendRow(p, sub, online, buttons) {
+  const el = document.createElement('div');
+  el.className = 'friend';
+  const img = Object.assign(document.createElement('img'), { src: `https://mc-heads.net/avatar/${p.u}/32`, alt: '' });
+  img.onerror = () => { img.style.visibility = 'hidden'; };
+  const info = document.createElement('div');
+  const name = document.createElement('div');
+  name.className = 'fname';
+  if (online !== null) name.append(Object.assign(document.createElement('span'), { className: `dot${online ? ' on' : ''}` }));
+  name.append(document.createTextNode(p.name));
+  info.append(name);
+  if (sub) info.append(Object.assign(document.createElement('div'), { className: 'fsub', textContent: sub }));
+  const btns = document.createElement('div');
+  btns.className = 'fbtns';
+  for (const [label, cls, fn] of buttons) {
+    const b = Object.assign(document.createElement('button'), { textContent: label, className: cls });
+    b.onclick = fn;
+    btns.append(b);
+  }
+  el.append(img, info, btns);
+  return el;
+}
+const empty = (text) => Object.assign(document.createElement('div'), { className: 'empty', textContent: text });
+
+function renderFriends(d) {
+  friendsData = d;
+  const incoming = d.incoming || [], outgoing = d.outgoing || [], list = d.friends || [];
+  const badge = $('friends-badge');
+  badge.textContent = String(incoming.length);
+  badge.classList.toggle('hidden', !incoming.length);
+
+  $('incoming-sec').classList.toggle('hidden', !incoming.length);
+  $('incoming').replaceChildren(...incoming.map((p) => friendRow(p, 'möchte dein Freund sein', null, [
+    ['Annehmen', 'mini-btn', () => friendAct('friend_accept', p, `${p.name} ist jetzt dein Freund.`)],
+    ['Ablehnen', 'ghost', () => friendAct('friend_decline', p, 'Anfrage abgelehnt.')],
+  ])));
+
+  const online = list.filter((f) => f.online).length;
+  $('friends-title').textContent = list.length ? `Freunde · ${online} online` : 'Freunde';
+  $('friend-list').replaceChildren(...(list.length ? list.map((f) => friendRow(f,
+    f.online ? (f.act || 'Online') : ago(f.seen), f.online, [
+      ['Entfernen', 'ghost danger', (ev) => {
+        const b = ev.currentTarget;
+        if (b.dataset.sure) friendAct('friend_remove', f, `${f.name} wurde entfernt.`);
+        else { b.dataset.sure = '1'; b.textContent = 'Sicher?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Entfernen'; }, 3000); }
+      }],
+    ])) : [empty('Noch keine Freunde. Füg oben jemanden mit seinem Minecraft-Namen hinzu.')]));
+
+  $('outgoing-sec').classList.toggle('hidden', !outgoing.length);
+  $('outgoing').replaceChildren(...outgoing.map((p) => friendRow(p, 'Anfrage gesendet', null, [
+    ['Zurückziehen', 'ghost', () => friendAct('friend_decline', p, 'Anfrage zurückgezogen.')],
+  ])));
+}
+
+async function loadFriends(silent = false) {
+  if (friendsBusy || !state || !state.accounts.length) return;
+  friendsBusy = true;
+  if (!silent) friendsHint('Lade …');
+  try {
+    renderFriends(await window.loot.friends.list());
+    if (!silent) friendsHint('');
+  } catch (e) {
+    if (!silent) friendsHint(clean(e), true);
+  } finally { friendsBusy = false; }
+}
+async function friendAct(op, p, okMsg) {
+  try {
+    renderFriends(await window.loot.friends.act(op, p.u));
+    friendsHint(okMsg);
+  } catch (e) { friendsHint(clean(e), true); }
+}
+$('friend-add').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('friend-name').value.trim();
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) { friendsHint('Bitte einen gültigen Minecraft-Namen eingeben.', true); return; }
+  friendsHint('Sende Anfrage …');
+  try {
+    const r = await window.loot.friends.add(name);
+    renderFriends(r);
+    $('friend-name').value = '';
+    const isFriend = (r.friends || []).some((f) => f.name.toLowerCase() === name.toLowerCase());
+    friendsHint(isFriend ? `${name} ist jetzt dein Freund.` : `Anfrage an ${name} gesendet.`);
+  } catch (err) { friendsHint(clean(err), true); }
+};
+$('open-friends').onclick = () => {
+  $('settings').classList.add('hidden');
+  $('friends').classList.remove('hidden');
+  if (friendsData) renderFriends(friendsData);
+  loadFriends();
+};
+$('close-friends').onclick = () => $('friends').classList.add('hidden');
+$('friends').onclick = (e) => { if (e.target === $('friends')) $('friends').classList.add('hidden'); };
+// jede Minute im Hintergrund: neue Anfragen (Zahl am Symbol), Online-Status
+setInterval(() => loadFriends(true), 60_000);
+
 // ---------- Launcher-Update (läuft automatisch) ----------
 function renderLauncherUpdate(u) {
   const box = $('lupdate');
@@ -370,5 +481,5 @@ window.loot.on('running', setRunning);
 window.loot.on('state', render);
 window.loot.on('launcher-update', renderLauncherUpdate);
 
-window.loot.getState().then(render);
+window.loot.getState().then((s) => { render(s); loadFriends(true); });
 window.loot.launcherState().then(renderLauncherUpdate);

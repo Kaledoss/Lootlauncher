@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://cdn.modrinth.com data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://cdn.modrinth.com https://mc-heads.net data:">
   <title>Lootlauncher</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -15,6 +15,7 @@
     </div>
     <div class="top-right">
       <select id="account" title="Konto"></select>
+      <button id="open-friends" class="icon badge-host" title="Freunde" aria-label="Freunde">👥<span id="friends-badge" class="badge hidden"></span></button>
       <button id="open-settings" class="icon" title="Einstellungen" aria-label="Einstellungen">⚙</button>
     </div>
   </header>
@@ -114,6 +115,34 @@
         <label for="launcher-version">Version</label>
         <select id="launcher-version"></select>
         <p class="hint">Bei einer Änderung lädt der Launcher die Version sofort und startet neu.</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- Freunde -->
+  <div id="friends" class="overlay hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Freunde</h3>
+        <button id="close-friends" class="icon" aria-label="Schließen">✕</button>
+      </div>
+      <p class="hint">Dieselbe Freundesliste wie in Loothub+.</p>
+      <form id="friend-add" class="row">
+        <input id="friend-name" type="search" placeholder="Minecraft-Name" maxlength="16" autocomplete="off">
+        <button class="mini-btn" type="submit">Hinzufügen</button>
+      </form>
+      <p class="hint" id="friends-hint"></p>
+      <section id="incoming-sec" class="hidden">
+        <h4>Anfragen</h4>
+        <div id="incoming" class="flist"></div>
+      </section>
+      <section>
+        <h4 id="friends-title">Freunde</h4>
+        <div id="friend-list" class="flist"></div>
+      </section>
+      <section id="outgoing-sec" class="hidden">
+        <h4>Gesendet</h4>
+        <div id="outgoing" class="flist"></div>
       </section>
     </div>
   </div>

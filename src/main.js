@@ -9,6 +9,7 @@ const setup = require('./setup');
 const shaders = require('./shaders');
 const bridge = require('./bridge');
 const hotkeys = require('./hotkeys');
+const loothubApi = require('./loothub-api');
 
 const BASE = app.getPath('userData');
 // Eigener Spielordner, damit sich nichts mit .minecraft oder LabyMod beißt.
@@ -131,6 +132,35 @@ ipcMain.handle('open-folder', () => {
   shell.openPath(GAME_ROOT);
 });
 
+// ---------- Minecraft-Sitzung (für den Loothub-Server) ----------
+const sessions = new Map(); // uuid → { uuid, name, accessToken, at }
+function rememberSession(mc) {
+  const a = mc.mclc();
+  sessions.set(mc.profile.id, { uuid: mc.profile.id, name: mc.profile.name, accessToken: a.access_token, at: Date.now() });
+}
+async function currentSession() {
+  const acc = store.accounts.find((a) => a.uuid === store.selected);
+  if (!acc) throw new Error('Bitte zuerst ein Konto anmelden.');
+  const cached = sessions.get(acc.uuid);
+  if (cached && Date.now() - cached.at < 12 * 3600 * 1000) return cached;
+  const xbox = await newAuth().refresh(dec(acc.refresh));
+  const mc = await xbox.getMinecraft();
+  acc.refresh = enc(xbox.save());
+  saveStore(store);
+  rememberSession(mc);
+  return sessions.get(acc.uuid);
+}
+
+// ---------- Freunde (dieselbe Liste wie in Loothub+) ----------
+async function friendsCall(fn) {
+  const res = await fn(await currentSession());
+  if (res && res.error) throw new Error(loothubApi.errorText(res.error));
+  return res;
+}
+ipcMain.handle('friends-list', () => friendsCall((s) => loothubApi.friends.list(s)));
+ipcMain.handle('friends-add', (_e, name) => friendsCall((s) => loothubApi.friends.add(s, name)));
+ipcMain.handle('friends-act', (_e, { op, u }) => friendsCall((s) => loothubApi.friends.act(s, op, u)));
+
 // ---------- Verbindung zu Loothub+ im Spiel ----------
 let currentAccount = null; // { name, uuid } des gerade spielenden Kontos
 
@@ -217,6 +247,7 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     const mc = await xbox.getMinecraft();
     acc.refresh = enc(xbox.save()); // Token rotiert – neu speichern
     saveStore(store);
+    rememberSession(mc);
 
     const java = await setup.ensureJava(BASE, log, progress);
     const modsDir = path.join(GAME_ROOT, 'mods');

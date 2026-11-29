@@ -188,7 +188,21 @@ async function loothubReleases() {
   if (Date.now() - releaseCache.at < 5 * 60 * 1000 && releaseCache.list.length) return releaseCache.list;
   const releases = await getJson(`https://api.github.com/repos/${cfg.loothubRepo}/releases?per_page=40`,
     { Accept: 'application/vnd.github+json' });
-  const list = releases.filter((r) => !r.draft && jarOf(r));
+  // Loothub+ veröffentlicht jede Version als v<Version> (die letzten 3 stabilen, die letzten 2 Testversionen)
+  // und zusätzlich „latest“ / „test-build“. Diese beiden haben keine Versionsnummer im Tag – sie steht im Titel.
+  // Ohne v-Releases (ältere Stände) dienen sie als Ersatz.
+  const norm = (r) => {
+    if (/^v\d/.test(r.tag_name)) return r;
+    const m = String(r.name || '').match(/(\d+\.\d+\.\d+(?:-[A-Za-z]+\.\d+)?)/);
+    return m ? { ...r, tag_name: `v${m[1]}`, prerelease: m[1].includes('-') || r.prerelease } : null;
+  };
+  const seen = new Set();
+  const list = releases
+    .filter((r) => !r.draft && jarOf(r))
+    .sort((a, b) => Number(/^v\d/.test(b.tag_name)) - Number(/^v\d/.test(a.tag_name))) // echte v-Releases zuerst
+    .map(norm)
+    .filter((r) => r && !seen.has(versions.strip(r.tag_name)) && seen.add(versions.strip(r.tag_name)))
+    .sort((a, b) => versions.compare(b.tag_name, a.tag_name));
   releaseCache = { at: Date.now(), list };
   return list;
 }

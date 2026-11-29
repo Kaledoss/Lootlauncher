@@ -34,18 +34,25 @@ Dieselben Daten plus Konto und Hotkeys stehen in `config/loothub/lootlauncher.js
 
 Der Versionstyp ist `Lootlauncher`; Minecraft zeigt ihn im Hauptmenü unten links und im F3-Menü.
 
-## Was Loothub+ umsetzen soll
+## Was Loothub+ daraus macht (umgesetzt in `de.loothub.client.Lootlauncher`)
 
-1. **Fenstertitel:** wenn `lootlauncher=true`, Titel auf `Minecraft 1.21.11 · Lootlauncher` setzen
-   (Mixin auf `MinecraftClient#getWindowTitle`).
-2. **Hotkeys:** Belegung aus der Datei lesen und als KeyBindings registrieren
-   (`InputUtil.fromTranslationKey(...)`, `null` = nicht belegt). Aktionen:
-   - `open_loothub`: Loothub-Menü öffnen (ersetzt die feste Taste L, wenn vom Launcher gestartet)
-   - `open_friends`: Loothub-Menü direkt auf dem Freunde-Reiter öffnen
-   - `toggle_shader`: Iris-Shader an/aus (`IrisApi.getInstance().getConfig().setShadersEnabledAndApply(...)`)
-   - `focus_launcher`: `POST {bridge}/v1/focus` → holt das Launcher-Fenster nach vorn
-3. **Freundesliste:** die bestehende Loothub-Freundesliste bleibt die einzige Liste;
-   der Launcher zeigt dieselben Freunde an (Anbindung folgt, sobald der Worker-Code verfügbar ist).
+1. **Fenstertitel:** `… · Lootlauncher` (Mixin `WindowTitleMixin`).
+2. **Hotkeys:** Belegung aus der Datei wird nach dem Start übernommen. Neue Tasten in Loothub+:
+   `key.loothub.friends`, `key.loothub.shader_toggle`, `key.loothub.focus_launcher` (nur mit Lootlauncher).
+3. **Updates:** Mit Lootlauncher zeigt Loothub+ keinen eigenen Update-Hinweis; der Launcher verwaltet die Version.
+
+## Freundesliste
+
+Es gibt nur eine Liste: die von Loothub+ auf `loothub.kaledoss564.workers.dev` (`POST /lh`).
+Der Launcher unterschreibt seine Anfragen genauso wie die Mod (Mojang-Spielerschlüssel aus
+`api.minecraftservices.com/player/certificates`) und nutzt `friends_view` (nur anzeigen),
+`friend_add`, `friend_accept`, `friend_decline`, `friend_remove`.
+
+## Versionen von Loothub+
+
+Der Build-Ablauf von Loothub+ veröffentlicht jede Version zusätzlich als Release `v<Version>`:
+die letzten 3 stabilen und die letzten 2 Testversionen (`v1.0.85-test.2`). Daraus baut der Launcher
+seine Versionsauswahl.
 
 ## Schnittstelle im Launcher (nur 127.0.0.1)
 

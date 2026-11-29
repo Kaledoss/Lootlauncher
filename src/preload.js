@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld('loot', {
     import: () => ipcRenderer.invoke('shaders-import'),
     openFolder: () => ipcRenderer.invoke('shaders-open-folder'),
   },
+  friends: {
+    list: () => ipcRenderer.invoke('friends-list'),
+    add: (name) => ipcRenderer.invoke('friends-add', name),
+    act: (op, u) => ipcRenderer.invoke('friends-act', { op, u }),
+  },
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   launcherState: () => ipcRenderer.invoke('launcher-update-state'),
   launcherInstall: () => ipcRenderer.invoke('launcher-install'),
