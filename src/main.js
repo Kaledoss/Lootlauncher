@@ -10,6 +10,7 @@ const shaders = require('./shaders');
 const bridge = require('./bridge');
 const hotkeys = require('./hotkeys');
 const loothubApi = require('./loothub-api');
+const mods = require('./mods');
 
 const BASE = app.getPath('userData');
 // Eigener Spielordner, damit sich nichts mit .minecraft oder LabyMod beißt.
@@ -35,7 +36,7 @@ const DEFAULT_SETTINGS = {
   launcherVersion: 'latest', // 'latest' | 'latest-test' | Tag
   hotkeys: hotkeys.defaults(),
   darkLoading: true, // schwarzer statt roter Mojang-Ladebildschirm
-  buildMods: true, // Litematica + Printer (Printer nach OPSUCHT-Regelwerk eingestellt)
+  mods: mods.defaults(), // mitgebrachte Mods an/aus (siehe mods.js)
 };
 let store = Object.assign({ accounts: [], selected: null }, loadStore());
 // ältere Speicherstände übernehmen (früher: testVersions an/aus)
@@ -44,6 +45,11 @@ if (store.settings && store.settings.testVersions && !store.settings.loothubVers
 }
 store.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
 store.settings.hotkeys = hotkeys.normalize(store.settings.hotkeys);
+if (store.settings.buildMods === false) { // früher: ein Schalter für Litematica + Printer
+  store.settings.mods = mods.toggle(store.settings.mods, 'litematica', false);
+}
+delete store.settings.buildMods;
+store.settings.mods = mods.normalize(store.settings.mods);
 delete store.settings.testVersions;
 
 // Refresh-Token wird mit dem Schlüsselbund des Betriebssystems verschlüsselt.
@@ -60,6 +66,9 @@ function publicState() {
     selected: store.selected,
     settings: store.settings,
     server: cfg.server,
+    modList: mods.MODS.filter((m) => !m.hidden).map((m) => ({
+      id: m.id, label: m.label, desc: m.desc, locked: Boolean(m.locked), requires: (m.requires || []).filter((r) => !mods.byId[r].hidden),
+    })),
     hotkeyActions: hotkeys.ACTIONS.map(({ id, label, default: d }) => ({ id, label, default: d })),
     mcVersion: cfg.minecraftVersion,
     running,
@@ -118,16 +127,19 @@ ipcMain.handle('settings', async (_e, s) => {
   if (s.selected !== undefined) store.selected = s.selected;
   if (s.settings) store.settings = { ...store.settings, ...s.settings };
   store.settings.hotkeys = hotkeys.normalize(store.settings.hotkeys);
+  store.settings.mods = mods.normalize(store.settings.mods);
   store.settings.hotkeyLabels = Object.fromEntries(Object.entries(store.settings.hotkeyLabels || {})
     .filter(([k, v]) => k in store.settings.hotkeys && typeof v === 'string' && v.length <= 24));
   saveStore(store);
   if (s.settings && 'loothub' in s.settings && !running) {
     await setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub);
   }
-  if (s.settings && 'buildMods' in s.settings && !running) {
-    await setup.setBuildModsEnabled(path.join(GAME_ROOT, 'mods'), store.settings.buildMods);
+  if (s.modToggle) {
+    store.settings.mods = mods.toggle(store.settings.mods, s.modToggle.id, Boolean(s.modToggle.on));
+    saveStore(store);
+    if (!running) await setup.setModsEnabled(path.join(GAME_ROOT, 'mods'), store.settings.mods);
   }
-  if (s.settings && ['loothub', 'loothubVersion', 'buildMods'].some((k) => k in s.settings)) checkModUpdates();
+  if (s.modToggle || (s.settings && ['loothub', 'loothubVersion'].some((k) => k in s.settings))) checkModUpdates();
   // Andere Launcher-Version gewählt → sofort holen und neu starten (nicht während Minecraft läuft).
   if (s.settings && 'launcherVersion' in s.settings && !running) checkLauncherUpdate(true);
   return publicState();
@@ -187,6 +199,45 @@ const bridgeRoutes = {
     }
   },
 };
+
+// ---------- Mod-Menü im Spiel (Loothub+) ----------
+// Der Launcher schreibt die Liste der Mods nach config/loothub/lootlauncher-mods.json.
+// Loothub+ zeigt sie im Mod-Menü und legt gewünschte Änderungen in lootlauncher-mods-wanted.json ab;
+// die übernimmt der Launcher beim nächsten Start (geladene Mods lassen sich nicht im laufenden Spiel tauschen).
+const modsFile = () => path.join(GAME_ROOT, 'config', 'loothub', 'lootlauncher-mods.json');
+const wantedFile = () => path.join(GAME_ROOT, 'config', 'loothub', 'lootlauncher-mods-wanted.json');
+
+async function writeModsForGame() {
+  const modsDir = path.join(GAME_ROOT, 'mods');
+  const list = mods.MODS.filter((m) => !m.hidden).map((m) => ({
+    id: m.id, name: m.label, desc: m.desc,
+    enabled: store.settings.mods[m.id] !== false, locked: Boolean(m.locked),
+    requires: (m.requires || []).filter((r) => !mods.byId[r].hidden),
+    file: setup.installedModFile(modsDir, m),
+  }));
+  list.push({
+    id: 'loothub', name: 'Loothub+', desc: 'Markt, Jobs, Freunde und mehr für OPSUCHT',
+    enabled: store.settings.loothub, locked: false, requires: [], file: null,
+  });
+  await fs.promises.mkdir(path.dirname(modsFile()), { recursive: true });
+  await fs.promises.writeFile(modsFile(), JSON.stringify({ launcher: app.getVersion(), mods: list }, null, 2));
+}
+
+function applyWantedFromGame() {
+  let wanted;
+  try { wanted = JSON.parse(fs.readFileSync(wantedFile(), 'utf8')).mods; } catch { return false; }
+  try { fs.rmSync(wantedFile(), { force: true }); } catch { /* egal */ }
+  if (!wanted || typeof wanted !== 'object') return false;
+  for (const [id, on] of Object.entries(wanted)) {
+    if (typeof on !== 'boolean') continue;
+    if (id === 'loothub') store.settings.loothub = on;
+    else if (mods.byId[id]) store.settings.mods = mods.toggle(store.settings.mods, id, on);
+  }
+  saveStore(store);
+  send('state', publicState());
+  log('Mod-Änderungen aus dem Spiel übernommen.');
+  return true;
+}
 
 // Minecraft-Option „Einfarbiges Logo“ (schwarzer Ladebildschirm) in options.txt setzen, Rest unverändert lassen.
 async function applyGameOptions() {
@@ -255,7 +306,7 @@ let updateCheck = null;
 function checkModUpdates() {
   if (updateCheck) return updateCheck;
   updateCheck = setup.checkUpdates(GAME_ROOT, {
-    loothub: store.settings.loothub, loothubChoice: store.settings.loothubVersion, build: store.settings.buildMods,
+    loothub: store.settings.loothub, loothubChoice: store.settings.loothubVersion, modsState: store.settings.mods,
   }).then((r) => {
     updateInfo = { checked: true, items: r.items };
     send('updates', updateInfo);
@@ -296,10 +347,12 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     // Fabric + eingebaute Mods: mit Update immer prüfen, ohne Update nur wenn etwas fehlt.
     let fabricId = update ? null : setup.installedFabric(GAME_ROOT);
     if (!fabricId) fabricId = (await setup.ensureFabric(GAME_ROOT, log)).id;
-    const modOpts = { build: store.settings.buildMods };
-    await setup.setBuildModsEnabled(modsDir, store.settings.buildMods);
-    if (update || !setup.builtinModsPresent(modsDir, modOpts)) await setup.ensureBuiltinMods(modsDir, log, modOpts);
-    if (store.settings.buildMods) {
+    applyWantedFromGame(); // Änderungen aus dem Mod-Menü im Spiel übernehmen
+    const modState = store.settings.mods;
+    await setup.setModsEnabled(modsDir, modState);
+    if (update || !setup.builtinModsPresent(modsDir, modState)) await setup.ensureBuiltinMods(modsDir, log, modState);
+    await setup.setModsEnabled(modsDir, modState);
+    if (modState['litematica-printer']) {
       const pr = await setup.applyPrinterRules(GAME_ROOT);
       log(`Printer nach OPSUCHT-Regeln: Intervall ${pr.interval}, Reichweite ${pr.range}`);
     }
@@ -321,6 +374,7 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     currentAccount = { name: mc.profile.name, uuid: mc.profile.id };
     const link = await bridge.start(bridgeRoutes);
     await writeGameLink(link);
+    await writeModsForGame();
     await applyGameOptions();
 
     log('Lade Minecraft-Dateien …');
@@ -332,6 +386,10 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
       running = false;
       send('running', false);
       log(code === 0 ? 'Minecraft wurde beendet.' : `Minecraft wurde mit Code ${code} beendet.`);
+      if (applyWantedFromGame()) {
+        setup.setModsEnabled(path.join(GAME_ROOT, 'mods'), store.settings.mods)
+          .then(() => setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub)).catch(() => {});
+      }
       checkModUpdates();
       if (win && !win.isDestroyed()) win.show();
     });

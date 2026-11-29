@@ -7,6 +7,7 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const cfg = require('./config');
 const versions = require('./versions');
+const mods = require('./mods');
 
 const UA = { 'User-Agent': 'Lootlauncher/0.2 (github.com/Kaledoss)' };
 
@@ -101,10 +102,7 @@ function installedFabric(root) {
 // ---------- Mods ----------
 // Erkennt die Dateien einer Mod am Namensanfang. "exclude" verhindert Verwechslungen,
 // z. B. damit "sodium" nicht auch "sodium-extra" erfasst.
-const matcher = (prefix, exclude = []) => (name) => {
-  const n = name.toLowerCase();
-  return n.startsWith(prefix) && !exclude.some((x) => n.startsWith(x));
-};
+const { matcher } = mods;
 
 // Ersetzt alte Versionen einer Mod durch die neue.
 async function placeMod(modsDir, match, fileName, url, log, label) {
@@ -140,26 +138,16 @@ async function ensureModrinth(modsDir, slug, match, label, log) {
   return { version: v.version_number, isNew, label };
 }
 
-// Mods, die immer mitinstalliert werden. Sodium ist Voraussetzung für Iris und Sodium Extra.
-const BUILTIN_MODS = [
-  { slug: 'fabric-api', match: matcher('fabric-api'), label: 'Fabric API' },
-  { slug: 'sodium', match: matcher('sodium', ['sodium-extra']), label: 'Sodium' },
-  { slug: 'sodium-extra', match: matcher('sodium-extra'), label: 'Sodium Extra' },
-  { slug: 'iris', match: matcher('iris'), label: 'Iris Shaders' },
-  // Bau-Mods (abschaltbar): MaLiLib ist Voraussetzung für Litematica und den Printer
-  { slug: 'malilib', match: matcher('malilib'), label: 'MaLiLib', group: 'build' },
-  { slug: 'litematica', match: matcher('litematica', ['litematica-printer']), label: 'Litematica', group: 'build' },
-  { slug: 'litematica-printer', match: matcher('litematica-printer'), label: 'Litematica Printer', group: 'build' },
-];
-const activeMods = (opts = {}) => BUILTIN_MODS.filter((m) => m.group !== 'build' || opts.build !== false);
+// Mods, die der Launcher mitbringt (siehe mods.js). state = { id: an/aus }.
+const activeMods = (state) => mods.MODS.filter((m) => !state || state[m.id] !== false);
 
-async function ensureBuiltinMods(modsDir, log, opts = {}) {
+async function ensureBuiltinMods(modsDir, log, state) {
   const results = [];
-  for (const m of activeMods(opts)) {
+  for (const m of activeMods(state)) {
     try {
-      results.push(await ensureModrinth(modsDir, m.slug, m.match, m.label, log));
+      results.push(await ensureModrinth(modsDir, m.id, m.match, m.label, log));
     } catch (e) {
-      if (m.slug === 'fabric-api') throw e; // ohne Fabric API geht nichts
+      if (m.id === 'fabric-api') throw e; // ohne Fabric API geht nichts
       log(`${m.label} übersprungen: ${e.message}`);
     }
   }
@@ -168,28 +156,36 @@ async function ensureBuiltinMods(modsDir, log, opts = {}) {
 }
 
 // Sind Fabric API, Sodium und Iris schon im mods-Ordner?
-function builtinModsPresent(modsDir, opts = {}) {
+function builtinModsPresent(modsDir, state) {
   try {
     const files = fs.readdirSync(modsDir).filter((f) => f.toLowerCase().endsWith('.jar'));
-    return activeMods(opts).every((m) => files.some((f) => m.match(f)));
+    return activeMods(state).every((m) => files.some((f) => m.match(f)));
   } catch { return false; }
 }
 
-// Bau-Mods (Litematica, Printer, MaLiLib) an- oder ausschalten – wie bei Loothub+ per Endung .disabled.
-async function setBuildModsEnabled(modsDir, enabled) {
+// Mitgebrachte Mods an- oder ausschalten – wie bei Loothub+ per Endung .disabled (Fabric lädt sie dann nicht).
+async function setModsEnabled(modsDir, state) {
   if (!fs.existsSync(modsDir)) return;
-  const build = BUILTIN_MODS.filter((m) => m.group === 'build');
   for (const f of await fsp.readdir(modsDir)) {
-    if (!build.some((m) => m.match(f))) continue;
-    if (!enabled && /\.jar$/i.test(f)) {
+    const m = mods.MODS.find((x) => x.match(f));
+    if (!m) continue;
+    const on = state[m.id] !== false;
+    if (!on && /\.jar$/i.test(f)) {
       await fsp.rm(path.join(modsDir, f + '.disabled'), { force: true });
       await fsp.rename(path.join(modsDir, f), path.join(modsDir, f + '.disabled'));
-    } else if (enabled && /\.jar\.disabled$/i.test(f)) {
+    } else if (on && /\.jar\.disabled$/i.test(f)) {
       const target = path.join(modsDir, f.replace(/\.disabled$/i, ''));
       if (fs.existsSync(target)) await fsp.rm(path.join(modsDir, f), { force: true });
       else await fsp.rename(path.join(modsDir, f), target);
     }
   }
+}
+
+// Installierte Version einer Mod aus dem Dateinamen (für die Anzeige)
+function installedModFile(modsDir, m) {
+  try {
+    return fs.readdirSync(modsDir).find((f) => m.match(f) && /\.jar(\.disabled)?$/i.test(f)) || null;
+  } catch { return null; }
 }
 
 // Printer-Einstellungen nach OPSUCHT-Regelwerk (§5.10.8): Intervall mindestens 20, Reichweite höchstens 3.
@@ -297,7 +293,7 @@ function installedLoothub(modsDir) {
 
 // Gibt es Updates? Prüft nur, lädt nichts. Was noch gar nicht installiert ist, zählt nicht als Update
 // (das installiert „Spielen“ ohnehin). Ergebnis: Liste wie ["Loothub+ 1.1.3", "Sodium 0.6.14"].
-async function checkUpdates(root, { loothub = true, loothubChoice = 'latest', build = true } = {}) {
+async function checkUpdates(root, { loothub = true, loothubChoice = 'latest', modsState } = {}) {
   const modsDir = path.join(root, 'mods');
   const items = [];
   const jobs = [];
@@ -311,10 +307,10 @@ async function checkUpdates(root, { loothub = true, loothubChoice = 'latest', bu
 
   let files = [];
   try { files = fs.readdirSync(modsDir); } catch { /* noch nichts installiert */ }
-  for (const m of activeMods({ build })) {
+  for (const m of activeMods(modsState)) {
     jobs.push((async () => {
       if (!files.some((f) => m.match(f) && f.toLowerCase().endsWith('.jar'))) return;
-      const { v, f } = await latestModrinth(m.slug, m.label);
+      const { v, f } = await latestModrinth(m.id, m.label);
       if (!files.includes(f.filename)) items.push(`${m.label} ${v.version_number}`);
     })());
   }
@@ -334,7 +330,7 @@ async function checkUpdates(root, { loothub = true, loothubChoice = 'latest', bu
 }
 
 module.exports = {
-  checkUpdates, setBuildModsEnabled, applyPrinterRules,
+  checkUpdates, setModsEnabled, installedModFile, applyPrinterRules,
   ensureJava, ensureFabric, ensureBuiltinMods, ensureLoothub, listLoothubVersions,
   setLoothubEnabled, installedLoothub, installedFabric, builtinModsPresent,
 };

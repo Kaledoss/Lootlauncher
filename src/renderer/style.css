@@ -145,3 +145,10 @@ section.hidden { display: none !important; }
 
 .update-info { color: var(--gold); font-size: 14px; margin-top: 10px; }
 .update-info.hidden, .secondary.hidden { display: none; }
+
+/* Mods */
+.modlist { display: flex; flex-direction: column; gap: 6px; }
+.modrow { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: center; }
+.modrow .mname { font-size: 14px; font-weight: 700; }
+.modrow .mdesc { font-size: 12px; color: var(--muted); }
+.modrow select { padding: 6px 8px; }

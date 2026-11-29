@@ -24,15 +24,17 @@ function render(s) {
   const lh = !s.settings.loothub ? 'Loothub+ aus'
     : `Loothub+ ${s.loothubVersion || '(wird beim Start installiert)'}`;
   const sh = s.shader ? `Shader: ${prettyShader(s.shader)}` : 'Shader aus';
-  const bm = s.settings.buildMods ? ' · Litematica' : '';
-  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · ${sh}${bm} · ${lh}`;
+  const on = (id) => s.settings.mods && s.settings.mods[id] !== false;
+  const bm = on('litematica') ? ' · Litematica' : '';
+  const shader = on('iris') ? sh : 'ohne Iris';
+  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · ${shader}${bm} · ${lh}`;
 
   $('loothub').value = s.settings.loothub ? 'on' : 'off';
   $('loothub-version').disabled = !s.settings.loothub;
   $('ram').value = String(s.settings.ramMb);
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
   $('dark').value = s.settings.darkLoading ? 'on' : 'off';
-  $('build').value = s.settings.buildMods ? 'on' : 'off';
+  renderModList();
   renderHotkeys();
   setRunning(s.running);
 }
@@ -122,7 +124,6 @@ document.addEventListener('keydown', (e) => {
 const save = (settings) => run(() => window.loot.saveSettings({ settings }));
 $('loothub').onchange = (e) => save({ loothub: e.target.value === 'on' });
 $('loothub-version').onchange = (e) => save({ loothubVersion: e.target.value });
-$('build').onchange = (e) => save({ buildMods: e.target.value === 'on' });
 $('dark').onchange = (e) => save({ darkLoading: e.target.value === 'on' });
 $('ram').onchange = (e) => save({ ramMb: Number(e.target.value) });
 $('join').onchange = (e) => save({ autoJoin: e.target.value === 'yes' });
@@ -136,6 +137,33 @@ $('login').onclick = () => {
   run(window.loot.login).then(() => setLog('Angemeldet.'));
 };
 $('logout').onclick = () => run(window.loot.logout);
+
+// ---------- Mods an/aus ----------
+function renderModList() {
+  if (!state || !state.modList) return;
+  const names = Object.fromEntries(state.modList.map((m) => [m.id, m.label]));
+  const rows = state.modList.map((m) => {
+    const row = document.createElement('div');
+    row.className = 'modrow';
+    const info = document.createElement('div');
+    info.append(Object.assign(document.createElement('div'), { className: 'mname', textContent: m.label }));
+    const need = m.requires.length ? ` · braucht ${m.requires.map((r) => names[r] || r).join(', ')}` : '';
+    info.append(Object.assign(document.createElement('div'), { className: 'mdesc', textContent: m.desc + need }));
+    const sel = document.createElement('select');
+    if (m.locked) {
+      sel.add(new Option('Immer an', 'on'));
+      sel.disabled = true;
+    } else {
+      sel.add(new Option('An', 'on'));
+      sel.add(new Option('Aus', 'off'));
+      sel.value = state.settings.mods[m.id] !== false ? 'on' : 'off';
+      sel.onchange = () => run(() => window.loot.saveSettings({ modToggle: { id: m.id, on: sel.value === 'on' } }));
+    }
+    row.append(info, sel);
+    return row;
+  });
+  $('mod-list').replaceChildren(...rows);
+}
 
 // ---------- Hotkeys ----------
 // Physische Taste (KeyboardEvent.code) → Minecraft-Name. Wie in Minecraft ist die Position
