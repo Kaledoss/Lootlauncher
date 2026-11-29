@@ -24,9 +24,10 @@ function saveStore(s) {
   fs.writeFileSync(STORE, JSON.stringify(s, null, 2));
 }
 let store = Object.assign(
-  { accounts: [], selected: null, settings: { ramMb: cfg.defaultRamMb, testVersions: false, autoJoin: true } },
+  { accounts: [], selected: null, settings: { ramMb: cfg.defaultRamMb, testVersions: false, autoJoin: true, loothub: true } },
   loadStore(),
 );
+store.settings = { loothub: true, ...store.settings }; // ältere Speicherstände ergänzen
 
 // Refresh-Token wird mit dem Schlüsselbund des Betriebssystems verschlüsselt.
 const enc = (t) => safeStorage.isEncryptionAvailable()
@@ -84,10 +85,13 @@ ipcMain.handle('logout', () => {
   return publicState();
 });
 
-ipcMain.handle('settings', (_e, s) => {
+ipcMain.handle('settings', async (_e, s) => {
   if (s.selected !== undefined) store.selected = s.selected;
   if (s.settings) store.settings = { ...store.settings, ...s.settings };
   saveStore(store);
+  if (s.settings && 'loothub' in s.settings && !running) {
+    await setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub);
+  }
   return publicState();
 });
 
@@ -105,10 +109,13 @@ ipcMain.handle('update', async () => {
   checkLauncherUpdate();
   const fabric = await setup.ensureFabric(GAME_ROOT, log);
   if (fabric.isNew) changed.push(`Fabric Loader ${fabric.loader}`);
-  const api = await setup.ensureFabricApi(modsDir, log);
-  if (api.isNew) changed.push(`Fabric API ${api.version}`);
-  const lh = await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
-  if (lh.isNew) changed.push(`Loothub+ ${lh.version}`);
+  for (const m of await setup.ensureBuiltinMods(modsDir, log)) {
+    if (m.isNew) changed.push(`${m.label} ${m.version}`);
+  }
+  if (store.settings.loothub) {
+    const lh = await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
+    if (lh.isNew) changed.push(`Loothub+ ${lh.version}`);
+  }
   return { changed, state: publicState() };
 });
 
@@ -128,11 +135,16 @@ ipcMain.handle('play', async () => {
     const java = await setup.ensureJava(BASE, log, progress);
     const fabricId = (await setup.ensureFabric(GAME_ROOT, log)).id;
     const modsDir = path.join(GAME_ROOT, 'mods');
-    await setup.ensureFabricApi(modsDir, log);
-    try {
-      await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
-    } catch (e) {
-      log(`Loothub+-Update übersprungen: ${e.message}`);
+    await setup.ensureBuiltinMods(modsDir, log);
+    await setup.setLoothubEnabled(modsDir, store.settings.loothub);
+    if (store.settings.loothub) {
+      try {
+        await setup.ensureLoothub(modsDir, log, store.settings.testVersions);
+      } catch (e) {
+        log(`Loothub+-Update übersprungen: ${e.message}`);
+      }
+    } else {
+      log('Loothub+ ist ausgeschaltet.');
     }
 
     log('Lade Minecraft-Dateien …');

@@ -98,15 +98,57 @@ async function placeMod(modsDir, prefix, fileName, url, log, label) {
   return true;
 }
 
-async function ensureFabricApi(modsDir, log) {
+// Lädt die neueste passende Version eines Modrinth-Projekts (z. B. fabric-api, sodium, iris).
+async function ensureModrinth(modsDir, slug, prefix, label, log) {
   const q = encodeURIComponent(JSON.stringify([cfg.minecraftVersion]));
   const versions = await getJson(
-    `https://api.modrinth.com/v2/project/fabric-api/version?game_versions=${q}&loaders=%5B%22fabric%22%5D`,
+    `https://api.modrinth.com/v2/project/${slug}/version?game_versions=${q}&loaders=%5B%22fabric%22%5D`,
   );
-  if (!versions.length) throw new Error(`Keine Fabric API für ${cfg.minecraftVersion} gefunden.`);
-  const f = versions[0].files.find((x) => x.primary) || versions[0].files[0];
-  const isNew = await placeMod(modsDir, 'fabric-api', f.filename, f.url, log, `Fabric API ${versions[0].version_number}`);
-  return { version: versions[0].version_number, isNew };
+  const v = versions.find((x) => x.version_type === 'release') || versions[0];
+  if (!v) throw new Error(`Keine ${label}-Version für ${cfg.minecraftVersion} gefunden.`);
+  const f = v.files.find((x) => x.primary) || v.files[0];
+  const isNew = await placeMod(modsDir, prefix, f.filename, f.url, log, `${label} ${v.version_number}`);
+  return { version: v.version_number, isNew, label };
+}
+
+// Mods, die immer mitinstalliert werden. Sodium ist Voraussetzung für Iris.
+const BUILTIN_MODS = [
+  { slug: 'fabric-api', prefix: 'fabric-api', label: 'Fabric API' },
+  { slug: 'sodium', prefix: 'sodium', label: 'Sodium' },
+  { slug: 'iris', prefix: 'iris', label: 'Iris Shaders' },
+];
+
+async function ensureBuiltinMods(modsDir, log) {
+  const results = [];
+  for (const m of BUILTIN_MODS) {
+    try {
+      results.push(await ensureModrinth(modsDir, m.slug, m.prefix, m.label, log));
+    } catch (e) {
+      if (m.slug === 'fabric-api') throw e; // ohne Fabric API geht nichts
+      log(`${m.label} übersprungen: ${e.message}`);
+    }
+  }
+  await fsp.mkdir(path.join(path.dirname(modsDir), 'shaderpacks'), { recursive: true });
+  return results;
+}
+
+// Loothub+ an- oder ausschalten: deaktivierte Datei bekommt die Endung .disabled,
+// damit Fabric sie nicht lädt. Die Mod-Daten im Ordner .loothub bleiben unberührt.
+async function setLoothubEnabled(modsDir, enabled) {
+  if (!fs.existsSync(modsDir)) return;
+  for (const f of await fsp.readdir(modsDir)) {
+    const lower = f.toLowerCase();
+    if (!lower.startsWith('loothub')) continue;
+    if (!enabled && lower.endsWith('.jar')) {
+      const target = path.join(modsDir, f + '.disabled');
+      await fsp.rm(target, { force: true });
+      await fsp.rename(path.join(modsDir, f), target);
+    } else if (enabled && lower.endsWith('.jar.disabled')) {
+      const target = path.join(modsDir, f.replace(/\.disabled$/i, ''));
+      if (fs.existsSync(target)) await fsp.rm(path.join(modsDir, f), { force: true });
+      else await fsp.rename(path.join(modsDir, f), target);
+    }
+  }
 }
 
 // Holt die neueste Loothub+-Version. Mit includeTests auch Testversionen (Pre-Releases).
@@ -125,11 +167,11 @@ async function ensureLoothub(modsDir, log, includeTests) {
 // Liest die installierte Loothub+-Version aus dem Dateinamen der .jar.
 function installedLoothub(modsDir) {
   try {
-    const f = fs.readdirSync(modsDir).find((n) => n.toLowerCase().startsWith('loothub') && n.endsWith('.jar'));
+    const f = fs.readdirSync(modsDir).find((n) => n.toLowerCase().startsWith('loothub') && /\.jar(\.disabled)?$/i.test(n));
     if (!f) return null;
-    const m = f.match(/(\d+\.\d+\.\d+[\w.-]*?)\.jar$/);
-    return m ? m[1] : f.replace(/\.jar$/, '');
+    const m = f.match(/(\d+\.\d+\.\d+[\w.-]*?)\.jar(\.disabled)?$/i);
+    return m ? m[1] : f.replace(/\.jar(\.disabled)?$/i, '');
   } catch { return null; }
 }
 
-module.exports = { ensureJava, ensureFabric, ensureFabricApi, ensureLoothub, installedLoothub };
+module.exports = { ensureJava, ensureFabric, ensureBuiltinMods, ensureLoothub, setLoothubEnabled, installedLoothub };

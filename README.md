@@ -6,9 +6,11 @@ Minecraft-Launcher für **Loothub+** auf **OPSUCHT**.
 
 - Microsoft-Anmeldung, mehrere Konten (Auswahl per Dropdown)
 - Lädt Java 21 automatisch (Eclipse Temurin), falls nicht vorhanden
-- Installiert Minecraft 1.21.11 mit dem neuesten stabilen Fabric Loader und der passenden Fabric API
+- Installiert Minecraft 1.21.11 mit dem neuesten stabilen Fabric Loader, Fabric API, Sodium und Iris Shaders
+  (Shaderpacks in den Ordner `shaderpacks` im Spielordner legen)
 - Holt bei jedem Start die neueste Loothub+-Version aus den GitHub-Releases (`Kaledoss/Loothub-`) und ersetzt die alte .jar
 - Wahlweise stabile Versionen oder auch Testversionen (Pre-Releases)
+- Loothub+ lässt sich ausschalten (die Mod-Datei wird dann nur deaktiviert, die Daten bleiben erhalten)
 - Verbindet nach dem Start direkt mit `opsucht.net` (Quick Play), abschaltbar
 - Eigener Spielordner, der nicht mit `.minecraft` oder LabyMod kollidiert
 - Button „Nach Updates suchen“ für Fabric, Fabric API und Loothub+

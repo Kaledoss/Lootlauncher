@@ -18,9 +18,13 @@ function render(s) {
   $('logout').disabled = !s.accounts.length;
   $('ram').value = String(s.settings.ramMb);
   $('channel').value = s.settings.testVersions ? 'test' : 'stable';
+  $('loothub').value = s.settings.loothub ? 'on' : 'off';
+  $('channel').disabled = !s.settings.loothub;
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
   $('server').textContent = s.server.name;
-  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · Loothub+ ${s.loothubVersion || '(noch nicht installiert)'}`;
+  const lh = !s.settings.loothub ? 'Loothub+ aus'
+    : `Loothub+ ${s.loothubVersion || '(wird beim Start installiert)'}`;
+  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · Iris · ${lh}`;
   setRunning(s.running);
 }
 
@@ -40,6 +44,7 @@ $('logout').onclick = () => run(window.loot.logout);
 $('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.target.value }));
 $('ram').onchange = (e) => run(() => window.loot.saveSettings({ settings: { ramMb: Number(e.target.value) } }));
 $('channel').onchange = (e) => run(() => window.loot.saveSettings({ settings: { testVersions: e.target.value === 'test' } }));
+$('loothub').onchange = (e) => run(() => window.loot.saveSettings({ settings: { loothub: e.target.value === 'on' } }));
 $('join').onchange = (e) => run(() => window.loot.saveSettings({ settings: { autoJoin: e.target.value === 'yes' } }));
 $('update').onclick = async () => {
   $('update').disabled = true;
