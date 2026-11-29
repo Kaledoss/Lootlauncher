@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Lootlauncher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">L</div>
+      <div><h1>Lootlauncher</h1><span class="sub">für Loothub+</span></div>
+    </div>
+
+    <section class="block">
+      <label for="account">Konto</label>
+      <select id="account"></select>
+      <div class="row">
+        <button id="login" class="ghost">+ Konto hinzufügen</button>
+        <button id="logout" class="ghost danger" title="Ausgewähltes Konto entfernen">Entfernen</button>
+      </div>
+    </section>
+
+    <section class="block">
+      <label for="ram">Arbeitsspeicher</label>
+      <select id="ram">
+        <option value="2048">2 GB</option>
+        <option value="3072">3 GB</option>
+        <option value="4096">4 GB</option>
+        <option value="6144">6 GB</option>
+        <option value="8192">8 GB</option>
+      </select>
+
+      <label for="channel">Loothub+-Version</label>
+      <select id="channel">
+        <option value="stable">Stabil</option>
+        <option value="test">Testversionen</option>
+      </select>
+
+      <label for="join">Nach dem Start</label>
+      <select id="join">
+        <option value="yes">Direkt auf den Server</option>
+        <option value="no">Hauptmenü öffnen</option>
+      </select>
+    </section>
+
+    <button id="folder" class="ghost small">Spielordner öffnen</button>
+  </aside>
+
+  <main class="main">
+    <div class="hero">
+      <p class="eyebrow" id="server">OPSUCHT</p>
+      <h2>Bereit für den nächsten Loot?</h2>
+      <p class="muted" id="version"></p>
+    </div>
+
+    <div class="bottom">
+      <div class="status">
+        <div id="log" class="log">Bereit.</div>
+        <div class="bar"><div id="fill"></div></div>
+      </div>
+      <button id="play" class="play">Spielen</button>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

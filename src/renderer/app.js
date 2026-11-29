@@ -1,0 +1,53 @@
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+
+function setLog(msg, isError = false) {
+  logEl.textContent = msg;
+  logEl.classList.toggle('error', isError);
+}
+
+function render(s) {
+  const acc = $('account');
+  acc.innerHTML = '';
+  if (!s.accounts.length) {
+    acc.add(new Option('Kein Konto angemeldet', ''));
+  } else {
+    for (const a of s.accounts) acc.add(new Option(a.name, a.uuid, false, a.uuid === s.selected));
+  }
+  acc.disabled = !s.accounts.length;
+  $('logout').disabled = !s.accounts.length;
+  $('ram').value = String(s.settings.ramMb);
+  $('channel').value = s.settings.testVersions ? 'test' : 'stable';
+  $('join').value = s.settings.autoJoin ? 'yes' : 'no';
+  $('server').textContent = s.server.name;
+  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · Loothub+`;
+  setRunning(s.running);
+}
+
+function setRunning(r) {
+  $('play').disabled = r;
+  $('play').textContent = r ? 'Läuft …' : 'Spielen';
+}
+
+async function run(fn) {
+  try { render(await fn()); } catch (e) { setLog(clean(e), true); }
+}
+const clean = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+$('login').onclick = () => { setLog('Microsoft-Anmeldung geöffnet …'); run(window.loot.login).then(() => setLog('Angemeldet.')); };
+$('logout').onclick = () => run(window.loot.logout);
+$('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.target.value }));
+$('ram').onchange = (e) => run(() => window.loot.saveSettings({ settings: { ramMb: Number(e.target.value) } }));
+$('channel').onchange = (e) => run(() => window.loot.saveSettings({ settings: { testVersions: e.target.value === 'test' } }));
+$('join').onchange = (e) => run(() => window.loot.saveSettings({ settings: { autoJoin: e.target.value === 'yes' } }));
+$('folder').onclick = () => window.loot.openFolder();
+$('play').onclick = async () => {
+  $('fill').style.width = '0';
+  try { await window.loot.play(); } catch (e) { setLog(clean(e), true); setRunning(false); }
+};
+
+window.loot.on('log', (m) => setLog(m));
+window.loot.on('progress', (p) => { $('fill').style.width = `${Math.round(p * 100)}%`; });
+window.loot.on('running', setRunning);
+
+window.loot.getState().then(render);
