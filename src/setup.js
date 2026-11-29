@@ -67,11 +67,16 @@ async function ensureJava(baseDir, log, progress) {
 }
 
 // ---------- Fabric ----------
-async function ensureFabric(root, log) {
+async function latestFabric() {
   const mc = cfg.minecraftVersion;
   const loaders = await getJson(`https://meta.fabricmc.net/v2/versions/loader/${mc}`);
   const loader = (loaders.find((l) => l.loader.stable) || loaders[0]).loader.version;
-  const id = `fabric-loader-${loader}-${mc}`;
+  return { loader, id: `fabric-loader-${loader}-${mc}` };
+}
+
+async function ensureFabric(root, log) {
+  const mc = cfg.minecraftVersion;
+  const { loader, id } = await latestFabric();
   const file = path.join(root, 'versions', id, `${id}.json`);
   const isNew = !fs.existsSync(file);
   if (isNew) {
@@ -119,14 +124,18 @@ async function placeMod(modsDir, match, fileName, url, log, label) {
 }
 
 // Lädt die neueste passende Version eines Modrinth-Projekts (z. B. fabric-api, sodium, iris).
-async function ensureModrinth(modsDir, slug, match, label, log) {
+async function latestModrinth(slug, label) {
   const q = encodeURIComponent(JSON.stringify([cfg.minecraftVersion]));
   const versions = await getJson(
     `https://api.modrinth.com/v2/project/${slug}/version?game_versions=${q}&loaders=%5B%22fabric%22%5D`,
   );
   const v = versions.find((x) => x.version_type === 'release') || versions[0];
   if (!v) throw new Error(`Keine ${label}-Version für ${cfg.minecraftVersion} gefunden.`);
-  const f = v.files.find((x) => x.primary) || v.files[0];
+  return { v, f: v.files.find((x) => x.primary) || v.files[0] };
+}
+
+async function ensureModrinth(modsDir, slug, match, label, log) {
+  const { v, f } = await latestModrinth(slug, label);
   const isNew = await placeMod(modsDir, match, f.filename, f.url, log, `${label} ${v.version_number}`);
   return { version: v.version_number, isNew, label };
 }
@@ -243,7 +252,46 @@ function installedLoothub(modsDir) {
   } catch { return null; }
 }
 
+// Gibt es Updates? Prüft nur, lädt nichts. Was noch gar nicht installiert ist, zählt nicht als Update
+// (das installiert „Spielen“ ohnehin). Ergebnis: Liste wie ["Loothub+ 1.1.3", "Sodium 0.6.14"].
+async function checkUpdates(root, { loothub = true, loothubChoice = 'latest' } = {}) {
+  const modsDir = path.join(root, 'mods');
+  const items = [];
+  const jobs = [];
+
+  jobs.push((async () => {
+    const have = installedFabric(root);
+    if (!have) return;
+    const { loader, id } = await latestFabric();
+    if (id !== have) items.push(`Fabric Loader ${loader}`);
+  })());
+
+  let files = [];
+  try { files = fs.readdirSync(modsDir); } catch { /* noch nichts installiert */ }
+  for (const m of BUILTIN_MODS) {
+    jobs.push((async () => {
+      if (!files.some((f) => m.match(f) && f.toLowerCase().endsWith('.jar'))) return;
+      const { v, f } = await latestModrinth(m.slug, m.label);
+      if (!files.includes(f.filename)) items.push(`${m.label} ${v.version_number}`);
+    })());
+  }
+
+  if (loothub) {
+    jobs.push((async () => {
+      const installed = installedLoothub(modsDir);
+      if (!installed) return;
+      const rel = versions.pickRelease(await loothubReleases(), loothubChoice);
+      if (rel && !versions.same(rel.tag_name, installed)) items.push(`Loothub+ ${versions.strip(rel.tag_name)}`);
+    })());
+  }
+
+  const results = await Promise.allSettled(jobs);
+  const failed = results.filter((r) => r.status === 'rejected').length;
+  return { items, failed };
+}
+
 module.exports = {
+  checkUpdates,
   ensureJava, ensureFabric, ensureBuiltinMods, ensureLoothub, listLoothubVersions,
   setLoothubEnabled, installedLoothub, installedFabric, builtinModsPresent,
 };

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('loot', {
   login: () => ipcRenderer.invoke('login'),
   logout: () => ipcRenderer.invoke('logout'),
   saveSettings: (s) => ipcRenderer.invoke('settings', s),
+  updates: () => ipcRenderer.invoke('updates'),
   play: (update) => ipcRenderer.invoke('play', { update }),
   openFolder: () => ipcRenderer.invoke('open-folder'),
   shaders: {

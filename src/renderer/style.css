@@ -142,3 +142,6 @@ input[type=search]:focus { border-color: var(--gold-2); }
 .friend .fbtns button { padding: 5px 9px; font-size: 13px; }
 .empty { color: var(--muted); font-size: 13px; }
 section.hidden { display: none !important; }
+
+.update-info { color: var(--gold); font-size: 14px; margin-top: 10px; }
+.update-info.hidden, .secondary.hidden { display: none; }

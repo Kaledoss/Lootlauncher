@@ -34,11 +34,21 @@ function render(s) {
   setRunning(s.running);
 }
 
+// Update-Knopf nur, wenn wirklich etwas zu aktualisieren ist – sonst nur „Spielen“.
+let updates = { items: [] };
+function renderButtons() {
+  const has = updates.items.length > 0;
+  $('play-noupdate').classList.toggle('hidden', !has || busy);
+  $('play-update').disabled = busy;
+  $('play-noupdate').disabled = busy;
+  $('play-update').textContent = busy ? 'Läuft …' : has ? 'Aktualisieren & spielen' : 'Spielen';
+  $('play-update').title = has ? 'Installiert die Updates und startet dann' : '';
+  $('update-info').classList.toggle('hidden', !has);
+  $('update-info').textContent = has ? `Update verfügbar: ${updates.items.join(', ')}` : '';
+}
 function setRunning(r) {
   busy = r;
-  $('play-update').disabled = r;
-  $('play-noupdate').disabled = r;
-  $('play-update').textContent = r ? 'Läuft …' : 'Aktualisieren & spielen';
+  renderButtons();
 }
 
 async function run(fn) {
@@ -50,7 +60,7 @@ async function play(update) {
   setRunning(true);
   try { await window.loot.play(update); } catch (e) { setLog(clean(e), true); setRunning(false); }
 }
-$('play-update').onclick = () => play(true);
+$('play-update').onclick = () => play(updates.items.length > 0);
 $('play-noupdate').onclick = () => play(false);
 $('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.target.value }))
   .then(() => { friendsData = null; loadFriends(true); });
@@ -479,7 +489,9 @@ window.loot.on('log', (m) => setLog(m));
 window.loot.on('progress', (p) => { $('fill').style.width = `${Math.round(p * 100)}%`; });
 window.loot.on('running', setRunning);
 window.loot.on('state', render);
+window.loot.on('updates', (u) => { updates = u; renderButtons(); });
 window.loot.on('launcher-update', renderLauncherUpdate);
 
 window.loot.getState().then((s) => { render(s); loadFriends(true); });
+window.loot.updates().then((u) => { updates = u; renderButtons(); });
 window.loot.launcherState().then(renderLauncherUpdate);

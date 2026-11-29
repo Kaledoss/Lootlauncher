@@ -122,6 +122,7 @@ ipcMain.handle('settings', async (_e, s) => {
   if (s.settings && 'loothub' in s.settings && !running) {
     await setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub);
   }
+  if (s.settings && ('loothub' in s.settings || 'loothubVersion' in s.settings)) checkModUpdates();
   // Andere Launcher-Version gewählt → sofort holen und neu starten (nicht während Minecraft läuft).
   if (s.settings && 'launcherVersion' in s.settings && !running) checkLauncherUpdate(true);
   return publicState();
@@ -225,6 +226,23 @@ ipcMain.handle('open-external', (_e, url) => {
   if (/^https:\/\/modrinth\.com\//.test(url)) shell.openExternal(url);
 });
 
+// ---------- Gibt es Updates? (steuert die Start-Buttons) ----------
+let updateInfo = { checked: false, items: [] };
+let updateCheck = null;
+function checkModUpdates() {
+  if (updateCheck) return updateCheck;
+  updateCheck = setup.checkUpdates(GAME_ROOT, {
+    loothub: store.settings.loothub, loothubChoice: store.settings.loothubVersion,
+  }).then((r) => {
+    updateInfo = { checked: true, items: r.items };
+    send('updates', updateInfo);
+    return updateInfo;
+  }).catch(() => updateInfo).finally(() => { updateCheck = null; });
+  return updateCheck;
+}
+ipcMain.handle('updates', () => checkModUpdates());
+setInterval(() => { if (!running) checkModUpdates(); }, 30 * 60 * 1000);
+
 // Versionslisten für das Einstellungsmenü (letzte 3 stabile, letzte 2 Testversionen).
 ipcMain.handle('versions', async () => {
   const safe = (p) => p.then((v) => v, (e) => ({ error: String(e.message || e) }));
@@ -268,6 +286,7 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
       log('Loothub+ ist ausgeschaltet.');
     }
     send('state', publicState());
+    if (update) { updateInfo = { checked: true, items: [] }; send('updates', updateInfo); }
 
     // Verbindung für Loothub+ vorbereiten
     currentAccount = { name: mc.profile.name, uuid: mc.profile.id };
@@ -283,6 +302,7 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
       running = false;
       send('running', false);
       log(code === 0 ? 'Minecraft wurde beendet.' : `Minecraft wurde mit Code ${code} beendet.`);
+      checkModUpdates();
       if (win && !win.isDestroyed()) win.show();
     });
 
