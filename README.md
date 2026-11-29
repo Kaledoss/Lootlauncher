@@ -13,6 +13,9 @@ Minecraft-Launcher für **Loothub+** auf **OPSUCHT**.
   (Shaderpacks in den Ordner `shaderpacks` im Spielordner legen)
 - Shader-Verwaltung: aktiven Shader wählen oder ausschalten, Shader auf Modrinth suchen und mit einem Klick
   installieren, eigene Shaderpacks (.zip) hinzufügen und entfernen
+- Frei belegbare Hotkeys für das Spiel (Loothub-Menü, Freundesliste, Shader an/aus, Launcher nach vorn)
+- Verbindung zu Loothub+: Minecraft startet als „Lootlauncher“-Version, Loothub+ bekommt Hotkeys und eine
+  lokale Schnittstelle (siehe `docs/LOOTHUB-SCHNITTSTELLE.md`)
 - Eigener Spielordner, der nicht mit `.minecraft` oder LabyMod kollidiert
 - Aktualisiert sich beim Start selbst; auch die Launcher-Version ist wählbar (stabil, Test oder eine feste Version)
 

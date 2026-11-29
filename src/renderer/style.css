@@ -109,3 +109,12 @@ input[type=search]:focus { border-color: var(--gold-2); }
 .card button { min-width: 130px; }
 .card .installed { background: transparent; border: 1px solid var(--gold-2); color: var(--gold); }
 .mini-btn { font-weight: 700; color: #2a1c08; background: linear-gradient(145deg, var(--gold), var(--gold-2)); }
+
+/* Hotkeys */
+.hotkeys { display: flex; flex-direction: column; gap: 6px; }
+.hk { display: grid; grid-template-columns: 1fr 150px; gap: 10px; align-items: center; font-size: 14px; }
+.hk button { background: var(--bg); border: 1px solid var(--line); font-weight: 700; text-align: center; }
+.hk button:hover { border-color: var(--gold-2); }
+.hk button.none { color: var(--muted); font-weight: 400; }
+.hk button.listening { border-color: var(--gold); color: var(--gold); }
+.hk button.conflict { border-color: var(--red); }

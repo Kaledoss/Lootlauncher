@@ -30,6 +30,7 @@ function render(s) {
   $('loothub-version').disabled = !s.settings.loothub;
   $('ram').value = String(s.settings.ramMb);
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
+  renderHotkeys();
   setRunning(s.running);
 }
 
@@ -96,7 +97,7 @@ async function loadVersions() {
 }
 
 $('open-settings').onclick = () => { $('settings').classList.remove('hidden'); loadVersions(); loadShaders(); };
-$('close-settings').onclick = () => $('settings').classList.add('hidden');
+$('close-settings').onclick = () => { listening = null; $('settings').classList.add('hidden'); };
 $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').classList.add('hidden'); };
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -119,6 +120,116 @@ $('login').onclick = () => {
   run(window.loot.login).then(() => setLog('Angemeldet.'));
 };
 $('logout').onclick = () => run(window.loot.logout);
+
+// ---------- Hotkeys ----------
+// Physische Taste (KeyboardEvent.code) → Minecraft-Name. Wie in Minecraft ist die Position
+// auf der Tastatur gemeint; die Beschriftung merken wir uns zusätzlich für die Anzeige.
+const CODE_TO_MC = {
+  Space: 'space', Tab: 'tab', CapsLock: 'caps.lock', Enter: 'enter',
+  ShiftLeft: 'left.shift', ShiftRight: 'right.shift', ControlLeft: 'left.control', ControlRight: 'right.control',
+  AltLeft: 'left.alt', AltRight: 'right.alt', Backquote: 'grave.accent', Minus: 'minus', Equal: 'equal',
+  BracketLeft: 'left.bracket', BracketRight: 'right.bracket', Backslash: 'backslash', Semicolon: 'semicolon',
+  Quote: 'apostrophe', Comma: 'comma', Period: 'period', Slash: 'slash', IntlBackslash: 'world.2',
+  Insert: 'insert', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'page.up', PageDown: 'page.down',
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  NumpadAdd: 'keypad.add', NumpadSubtract: 'keypad.subtract', NumpadMultiply: 'keypad.multiply',
+  NumpadDivide: 'keypad.divide', NumpadDecimal: 'keypad.decimal', NumpadEnter: 'keypad.enter',
+};
+const NICE = {
+  space: 'Leertaste', tab: 'Tab', 'caps.lock': 'Feststelltaste', enter: 'Enter',
+  'left.shift': 'Umschalt links', 'right.shift': 'Umschalt rechts', 'left.control': 'Strg links',
+  'right.control': 'Strg rechts', 'left.alt': 'Alt', 'right.alt': 'Alt Gr', insert: 'Einfg', delete: 'Entf',
+  home: 'Pos1', end: 'Ende', 'page.up': 'Bild auf', 'page.down': 'Bild ab',
+  up: 'Pfeil hoch', down: 'Pfeil runter', left: 'Pfeil links', right: 'Pfeil rechts',
+};
+function codeToMc(code) {
+  let m;
+  if ((m = code.match(/^Key([A-Z])$/))) return `key.keyboard.${m[1].toLowerCase()}`;
+  if ((m = code.match(/^Digit(\d)$/))) return `key.keyboard.${m[1]}`;
+  if ((m = code.match(/^F(\d{1,2})$/))) return `key.keyboard.f${m[1]}`;
+  if ((m = code.match(/^Numpad(\d)$/))) return `key.keyboard.keypad.${m[1]}`;
+  return CODE_TO_MC[code] ? `key.keyboard.${CODE_TO_MC[code]}` : null;
+}
+function keyLabel(mc, saved) {
+  if (!mc) return 'Keine Taste';
+  if (saved) return saved;
+  const rest = mc.replace(/^key\.(keyboard|mouse)\./, '');
+  if (mc.startsWith('key.mouse.')) return rest === 'middle' ? 'Mausrad-Klick' : `Maustaste ${rest}`;
+  if (NICE[rest]) return NICE[rest];
+  if (rest.startsWith('keypad.')) return `Num ${rest.slice(7)}`;
+  return rest.toUpperCase();
+}
+// Tasten, die Minecraft selbst schon nutzt (Standardbelegung)
+const VANILLA = new Set(['w', 'a', 's', 'd', 'space', 'left.shift', 'left.control', 'e', 'q', 'f', 't', 'slash',
+  'tab', 'f1', 'f2', 'f3', 'f5', 'f11', 'p', 'c', 'x', '1', '2', '3', '4', '5', '6', '7', '8', '9']
+  .map((k) => `key.keyboard.${k}`));
+
+let listening = null; // Aktion, die gerade auf eine Taste wartet
+
+function renderHotkeys() {
+  if (!state) return;
+  const keys = state.settings.hotkeys || {};
+  const labels = state.settings.hotkeyLabels || {};
+  const count = {};
+  for (const v of Object.values(keys)) if (v) count[v] = (count[v] || 0) + 1;
+  const rows = state.hotkeyActions.map((a) => {
+    const row = document.createElement('div');
+    row.className = 'hk';
+    const name = Object.assign(document.createElement('span'), { textContent: a.label });
+    const btn = document.createElement('button');
+    const k = keys[a.id];
+    btn.textContent = listening === a.id ? 'Taste drücken …' : keyLabel(k, labels[a.id]);
+    btn.classList.toggle('none', !k && listening !== a.id);
+    btn.classList.toggle('listening', listening === a.id);
+    btn.classList.toggle('conflict', Boolean(k && count[k] > 1));
+    btn.onclick = () => { listening = listening === a.id ? null : a.id; renderHotkeys(); };
+    row.append(name, btn);
+    return row;
+  });
+  $('hotkeys').replaceChildren(...rows);
+  const dup = Object.values(keys).some((v) => v && count[v] > 1);
+  const vanilla = state.hotkeyActions.filter((a) => keys[a.id] && VANILLA.has(keys[a.id]) && a.id !== 'open_loothub');
+  const hint = $('hotkey-hint');
+  if (dup) { hint.textContent = 'Eine Taste ist doppelt belegt.'; hint.classList.add('error'); }
+  else if (vanilla.length) {
+    hint.textContent = `Achtung: ${vanilla.map((a) => keyLabel(keys[a.id], labels[a.id])).join(', ')} nutzt Minecraft schon selbst.`;
+    hint.classList.add('error');
+  } else {
+    hint.textContent = 'Klick auf eine Taste und drück die neue. Rücktaste = keine Taste, Esc = abbrechen. Gilt ab dem nächsten Spielstart (mit Loothub+).';
+    hint.classList.remove('error');
+  }
+}
+
+function assign(mc, label) {
+  const id = listening;
+  listening = null;
+  const keys = { ...state.settings.hotkeys, [id]: mc };
+  const labels = { ...(state.settings.hotkeyLabels || {}), [id]: label };
+  if (!mc) delete labels[id];
+  save({ hotkeys: keys, hotkeyLabels: labels });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!listening) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.code === 'Escape') { listening = null; renderHotkeys(); return; }
+  if (e.code === 'Backspace') { assign(null, null); return; }
+  const mc = codeToMc(e.code);
+  if (!mc) return;
+  const printable = e.key.length === 1 && e.key !== ' ' ? e.key.toUpperCase() : null;
+  assign(mc, printable && !mc.includes('keypad') ? printable : null);
+}, true);
+document.addEventListener('mousedown', (e) => {
+  if (!listening || e.button < 1 || e.button === 2) return; // Links- und Rechtsklick nicht belegen
+  e.preventDefault();
+  assign(e.button === 1 ? 'key.mouse.middle' : `key.mouse.${e.button + 1}`, null);
+}, true);
+
+$('hotkeys-reset').onclick = () => {
+  listening = null;
+  save({ hotkeys: Object.fromEntries(state.hotkeyActions.map((a) => [a.id, a.default])), hotkeyLabels: {} });
+};
 
 // ---------- Shader ----------
 let shaderState = { packs: [], active: '' };

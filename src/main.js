@@ -7,6 +7,8 @@ const selfUpdate = require('./selfupdate');
 const cfg = require('./config');
 const setup = require('./setup');
 const shaders = require('./shaders');
+const bridge = require('./bridge');
+const hotkeys = require('./hotkeys');
 
 const BASE = app.getPath('userData');
 // Eigener Spielordner, damit sich nichts mit .minecraft oder LabyMod beißt.
@@ -30,6 +32,7 @@ const DEFAULT_SETTINGS = {
   loothub: true,
   loothubVersion: 'latest', // 'latest' | 'latest-test' | Tag
   launcherVersion: 'latest', // 'latest' | 'latest-test' | Tag
+  hotkeys: hotkeys.defaults(),
 };
 let store = Object.assign({ accounts: [], selected: null }, loadStore());
 // ältere Speicherstände übernehmen (früher: testVersions an/aus)
@@ -37,6 +40,7 @@ if (store.settings && store.settings.testVersions && !store.settings.loothubVers
   store.settings.loothubVersion = 'latest-test';
 }
 store.settings = { ...DEFAULT_SETTINGS, ...(store.settings || {}) };
+store.settings.hotkeys = hotkeys.normalize(store.settings.hotkeys);
 delete store.settings.testVersions;
 
 // Refresh-Token wird mit dem Schlüsselbund des Betriebssystems verschlüsselt.
@@ -53,6 +57,7 @@ function publicState() {
     selected: store.selected,
     settings: store.settings,
     server: cfg.server,
+    hotkeyActions: hotkeys.ACTIONS.map(({ id, label, default: d }) => ({ id, label, default: d })),
     mcVersion: cfg.minecraftVersion,
     running,
     loothubVersion: setup.installedLoothub(path.join(GAME_ROOT, 'mods')),
@@ -109,6 +114,9 @@ ipcMain.handle('logout', () => {
 ipcMain.handle('settings', async (_e, s) => {
   if (s.selected !== undefined) store.selected = s.selected;
   if (s.settings) store.settings = { ...store.settings, ...s.settings };
+  store.settings.hotkeys = hotkeys.normalize(store.settings.hotkeys);
+  store.settings.hotkeyLabels = Object.fromEntries(Object.entries(store.settings.hotkeyLabels || {})
+    .filter(([k, v]) => k in store.settings.hotkeys && typeof v === 'string' && v.length <= 24));
   saveStore(store);
   if (s.settings && 'loothub' in s.settings && !running) {
     await setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub);
@@ -122,6 +130,40 @@ ipcMain.handle('open-folder', () => {
   fs.mkdirSync(GAME_ROOT, { recursive: true });
   shell.openPath(GAME_ROOT);
 });
+
+// ---------- Verbindung zu Loothub+ im Spiel ----------
+let currentAccount = null; // { name, uuid } des gerade spielenden Kontos
+
+const bridgeRoutes = {
+  'GET /v1/info': () => ({
+    launcher: 'Lootlauncher',
+    version: app.getVersion(),
+    account: currentAccount,
+    server: cfg.server,
+    hotkeys: store.settings.hotkeys,
+  }),
+  'GET /v1/hotkeys': () => store.settings.hotkeys,
+  'POST /v1/focus': () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+  },
+};
+
+// Datei für Loothub+: Version, Verbindung und Hotkeys (wird bei jedem Start neu geschrieben).
+async function writeGameLink(b) {
+  const dir = path.join(GAME_ROOT, 'config', 'loothub');
+  await fs.promises.mkdir(dir, { recursive: true });
+  await fs.promises.writeFile(path.join(dir, 'lootlauncher.json'), JSON.stringify({
+    launcher: 'Lootlauncher',
+    version: app.getVersion(),
+    bridge: { url: b.url, token: b.token },
+    account: currentAccount,
+    hotkeys: store.settings.hotkeys,
+  }, null, 2));
+}
 
 // ---------- Shader ----------
 const notWhileRunning = () => {
@@ -196,6 +238,11 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     }
     send('state', publicState());
 
+    // Verbindung für Loothub+ vorbereiten
+    currentAccount = { name: mc.profile.name, uuid: mc.profile.id };
+    const link = await bridge.start(bridgeRoutes);
+    await writeGameLink(link);
+
     log('Lade Minecraft-Dateien …');
     const client = new Client();
     client.on('progress', (e) => e.total && progress(e.task / e.total));
@@ -212,7 +259,9 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
       root: GAME_ROOT,
       javaPath: java,
       authorization: mc.mclc(),
-      version: { number: cfg.minecraftVersion, type: 'release', custom: fabricId },
+      // Typ „Lootlauncher“ erscheint im Spiel unten links im Hauptmenü und im F3-Menü.
+      version: { number: cfg.minecraftVersion, type: 'Lootlauncher', custom: fabricId },
+      customArgs: bridge.jvmArgs(app.getVersion()),
       memory: { max: `${store.settings.ramMb}M`, min: '1024M' },
     };
     if (store.settings.autoJoin) opts.quickPlay = { type: 'multiplayer', identifier: cfg.server.address };
