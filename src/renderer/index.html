@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://cdn.modrinth.com data:">
   <title>Lootlauncher</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -67,6 +67,21 @@
       </section>
 
       <section>
+        <h4>Shader</h4>
+        <label for="shader">Aktiver Shader</label>
+        <select id="shader"></select>
+        <div class="row">
+          <button id="shader-browse" class="ghost">Shader suchen</button>
+          <button id="shader-import" class="ghost">Eigenen hinzufügen</button>
+        </div>
+        <div class="row">
+          <button id="shader-remove" class="ghost danger">Ausgewählten entfernen</button>
+          <button id="shader-folder" class="ghost">Ordner öffnen</button>
+        </div>
+        <p class="hint" id="shader-hint">Shader brauchen eine gute Grafikkarte. Bei Rucklern einfach auf „Aus“ stellen.</p>
+      </section>
+
+      <section>
         <h4>Spiel</h4>
         <label for="ram">Arbeitsspeicher</label>
         <select id="ram">
@@ -93,6 +108,19 @@
         <select id="launcher-version"></select>
         <p class="hint">Bei einer Änderung lädt der Launcher die Version sofort und startet neu.</p>
       </section>
+    </div>
+  </div>
+
+  <!-- Shader-Suche -->
+  <div id="browser" class="overlay center hidden">
+    <div class="modal">
+      <div class="panel-head">
+        <h3>Shader suchen</h3>
+        <button id="close-browser" class="icon" aria-label="Schließen">✕</button>
+      </div>
+      <input id="shader-query" type="search" placeholder="Name eingeben, z. B. Complementary, BSL, Sildur …" autocomplete="off">
+      <p class="hint" id="browser-hint">Beliebteste Shader auf Modrinth</p>
+      <div id="results" class="results"></div>
     </div>
   </div>
 

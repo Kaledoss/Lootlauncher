@@ -11,6 +11,8 @@ Minecraft-Launcher für **Loothub+** auf **OPSUCHT**.
 - Loothub+ lässt sich ausschalten (die Mod-Datei wird dann nur deaktiviert, die Daten bleiben erhalten)
 - Lädt Java 21, Minecraft 1.21.11, Fabric Loader, Fabric API, Sodium, Sodium Extra und Iris Shaders automatisch
   (Shaderpacks in den Ordner `shaderpacks` im Spielordner legen)
+- Shader-Verwaltung: aktiven Shader wählen oder ausschalten, Shader auf Modrinth suchen und mit einem Klick
+  installieren, eigene Shaderpacks (.zip) hinzufügen und entfernen
 - Eigener Spielordner, der nicht mit `.minecraft` oder LabyMod kollidiert
 - Aktualisiert sich beim Start selbst; auch die Launcher-Version ist wählbar (stabil, Test oder eine feste Version)
 

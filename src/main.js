@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { Auth } = require('msmc');
@@ -6,6 +6,7 @@ const { Client } = require('minecraft-launcher-core');
 const selfUpdate = require('./selfupdate');
 const cfg = require('./config');
 const setup = require('./setup');
+const shaders = require('./shaders');
 
 const BASE = app.getPath('userData');
 // Eigener Spielordner, damit sich nichts mit .minecraft oder LabyMod beißt.
@@ -55,8 +56,18 @@ function publicState() {
     mcVersion: cfg.minecraftVersion,
     running,
     loothubVersion: setup.installedLoothub(path.join(GAME_ROOT, 'mods')),
+    shader: activeShaderName(),
     launcherVersion: app.getVersion(),
   };
+}
+
+function activeShaderName() {
+  try {
+    const p = fs.readFileSync(path.join(GAME_ROOT, 'config', 'iris.properties'), 'utf8');
+    if (!/^enableShaders=true$/m.test(p)) return null;
+    const m = p.match(/^shaderPack=(.+)$/m);
+    return m ? m[1].replace(/\\(.)/g, '$1') : null;
+  } catch { return null; }
 }
 
 const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
@@ -110,6 +121,36 @@ ipcMain.handle('settings', async (_e, s) => {
 ipcMain.handle('open-folder', () => {
   fs.mkdirSync(GAME_ROOT, { recursive: true });
   shell.openPath(GAME_ROOT);
+});
+
+// ---------- Shader ----------
+const notWhileRunning = () => {
+  if (running) throw new Error('Shader bitte ändern, wenn Minecraft geschlossen ist.');
+};
+ipcMain.handle('shaders-list', () => shaders.list(GAME_ROOT));
+ipcMain.handle('shaders-set', (_e, name) => { notWhileRunning(); return shaders.setActive(GAME_ROOT, name); });
+ipcMain.handle('shaders-remove', (_e, name) => { notWhileRunning(); return shaders.remove(GAME_ROOT, name); });
+ipcMain.handle('shaders-search', (_e, q) => shaders.search(q));
+ipcMain.handle('shaders-install', async (_e, { id, activate }) => {
+  const r = await shaders.install(GAME_ROOT, id, (p) => send('shader-progress', { id, p }));
+  if (activate && !running) await shaders.setActive(GAME_ROOT, r.installed);
+  return { ...r, ...(await shaders.list(GAME_ROOT)) };
+});
+ipcMain.handle('shaders-import', async () => {
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Shaderpacks hinzufügen',
+    filters: [{ name: 'Shaderpacks', extensions: ['zip'] }],
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (res.canceled) return { added: [], ...(await shaders.list(GAME_ROOT)) };
+  return shaders.importFiles(GAME_ROOT, res.filePaths);
+});
+ipcMain.handle('shaders-open-folder', async () => {
+  await fs.promises.mkdir(shaders.packDir(GAME_ROOT), { recursive: true });
+  shell.openPath(shaders.packDir(GAME_ROOT));
+});
+ipcMain.handle('open-external', (_e, url) => {
+  if (/^https:\/\/modrinth\.com\//.test(url)) shell.openExternal(url);
 });
 
 // Versionslisten für das Einstellungsmenü (letzte 3 stabile, letzte 2 Testversionen).

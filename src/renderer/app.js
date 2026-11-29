@@ -23,7 +23,8 @@ function render(s) {
   $('lversion').textContent = `Version ${s.launcherVersion}`;
   const lh = !s.settings.loothub ? 'Loothub+ aus'
     : `Loothub+ ${s.loothubVersion || '(wird beim Start installiert)'}`;
-  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · Iris · ${lh}`;
+  const sh = s.shader ? `Shader: ${prettyShader(s.shader)}` : 'Shader aus';
+  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · ${sh} · ${lh}`;
 
   $('loothub').value = s.settings.loothub ? 'on' : 'off';
   $('loothub-version').disabled = !s.settings.loothub;
@@ -51,6 +52,8 @@ async function play(update) {
 $('play-update').onclick = () => play(true);
 $('play-noupdate').onclick = () => play(false);
 $('account').onchange = (e) => run(() => window.loot.saveSettings({ selected: e.target.value }));
+
+const prettyShader = (n) => n.replace(/\.zip$/i, '').replace(/[_]+/g, ' ');
 
 // ---------- Einstellungen ----------
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('de-DE') : '');
@@ -92,10 +95,14 @@ async function loadVersions() {
   $('loothub-hint').classList.toggle('error', Boolean(e1 || e2));
 }
 
-$('open-settings').onclick = () => { $('settings').classList.remove('hidden'); loadVersions(); };
+$('open-settings').onclick = () => { $('settings').classList.remove('hidden'); loadVersions(); loadShaders(); };
 $('close-settings').onclick = () => $('settings').classList.add('hidden');
 $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').classList.add('hidden'); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('settings').classList.add('hidden'); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('browser').classList.contains('hidden')) $('browser').classList.add('hidden');
+  else $('settings').classList.add('hidden');
+});
 
 const save = (settings) => run(() => window.loot.saveSettings({ settings }));
 $('loothub').onchange = (e) => save({ loothub: e.target.value === 'on' });
@@ -112,6 +119,122 @@ $('login').onclick = () => {
   run(window.loot.login).then(() => setLog('Angemeldet.'));
 };
 $('logout').onclick = () => run(window.loot.logout);
+
+// ---------- Shader ----------
+let shaderState = { packs: [], active: '' };
+const shaderHint = (msg, err = false) => {
+  $('shader-hint').textContent = msg;
+  $('shader-hint').classList.toggle('error', err);
+};
+const refreshState = () => window.loot.getState().then(render);
+
+function renderShaders(st) {
+  shaderState = st;
+  const sel = $('shader');
+  sel.innerHTML = '';
+  sel.add(new Option('Aus', ''));
+  for (const p of st.packs) sel.add(new Option(prettyShader(p), p));
+  sel.value = st.active || '';
+  $('shader-remove').disabled = !sel.value;
+}
+async function loadShaders() {
+  try { renderShaders(await window.loot.shaders.list()); } catch (e) { shaderHint(clean(e), true); }
+}
+async function shaderAction(fn, okMsg) {
+  try {
+    const r = await fn();
+    renderShaders(r);
+    if (okMsg) shaderHint(typeof okMsg === 'function' ? okMsg(r) : okMsg);
+    refreshState();
+    return r;
+  } catch (e) { shaderHint(clean(e), true); loadShaders(); return null; }
+}
+$('shader').onchange = (e) => shaderAction(() => window.loot.shaders.set(e.target.value),
+  e.target.value ? `${prettyShader(e.target.value)} ist beim nächsten Start aktiv.` : 'Shader sind ausgeschaltet.');
+$('shader-remove').onclick = () => {
+  const name = $('shader').value;
+  if (name) shaderAction(() => window.loot.shaders.remove(name), `${prettyShader(name)} wurde entfernt.`);
+};
+$('shader-import').onclick = () => shaderAction(() => window.loot.shaders.import(),
+  (r) => (r.added.length ? `Hinzugefügt: ${r.added.map(prettyShader).join(', ')}` : 'Nichts hinzugefügt.'));
+$('shader-folder').onclick = () => window.loot.shaders.openFolder();
+
+// Shader-Suche (Modrinth)
+const fmtNum = (n) => new Intl.NumberFormat('de-DE', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+let searchTimer = null;
+let searchSeq = 0;
+
+function card(h) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  const img = h.icon ? Object.assign(document.createElement('img'), { src: h.icon, alt: '' })
+    : Object.assign(document.createElement('div'), { className: 'noimg' });
+  const info = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'title';
+  const link = Object.assign(document.createElement('a'), { textContent: h.title, title: 'Auf Modrinth ansehen' });
+  link.onclick = () => window.loot.openExternal(h.url);
+  title.append(link);
+  const meta = Object.assign(document.createElement('div'), { className: 'meta', textContent: `von ${h.author} · ${fmtNum(h.downloads)} Downloads` });
+  const desc = Object.assign(document.createElement('div'), { className: 'desc', textContent: h.description });
+  info.append(title, meta, desc);
+  const btn = Object.assign(document.createElement('button'), { className: 'mini-btn', textContent: 'Installieren' });
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.textContent = 'Lädt … 0 %';
+    btn.dataset.id = h.id;
+    try {
+      const r = await window.loot.shaders.install(h.id, true);
+      renderShaders(r);
+      refreshState();
+      btn.className = 'installed';
+      btn.textContent = 'Installiert ✓';
+      $('browser-hint').textContent = `${h.title} ist installiert und aktiv.`;
+      $('browser-hint').classList.remove('error');
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = 'Installieren';
+      $('browser-hint').textContent = clean(e);
+      $('browser-hint').classList.add('error');
+    }
+  };
+  el.append(img, info, btn);
+  return el;
+}
+
+async function runSearch(q) {
+  const seq = ++searchSeq;
+  $('browser-hint').classList.remove('error');
+  $('browser-hint').textContent = 'Suche …';
+  try {
+    const hits = await window.loot.shaders.search(q);
+    if (seq !== searchSeq) return;
+    $('results').replaceChildren(...hits.map(card));
+    $('browser-hint').textContent = hits.length
+      ? (q ? `${hits.length} Treffer auf Modrinth` : 'Beliebteste Shader auf Modrinth')
+      : 'Keine Shader gefunden.';
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    $('browser-hint').textContent = `Suche fehlgeschlagen: ${clean(e)}`;
+    $('browser-hint').classList.add('error');
+  }
+}
+$('shader-query').oninput = (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => runSearch(e.target.value), 350);
+};
+$('shader-browse').onclick = () => {
+  $('browser').classList.remove('hidden');
+  $('shader-query').value = '';
+  $('shader-query').focus();
+  runSearch('');
+};
+$('close-browser').onclick = () => $('browser').classList.add('hidden');
+$('browser').onclick = (e) => { if (e.target === $('browser')) $('browser').classList.add('hidden'); };
+window.loot.on('shader-progress', ({ id, p }) => {
+  const b = document.querySelector(`button[data-id="${CSS.escape(id)}"]`);
+  if (b && b.disabled) b.textContent = `Lädt … ${Math.round(p * 100)} %`;
+});
 
 // ---------- Launcher-Update (läuft automatisch) ----------
 function renderLauncherUpdate(u) {
