@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS = {
   loothubVersion: 'latest', // 'latest' | 'latest-test' | Tag
   launcherVersion: 'latest', // 'latest' | 'latest-test' | Tag
   hotkeys: hotkeys.defaults(),
+  darkLoading: true, // schwarzer statt roter Mojang-Ladebildschirm
 };
 let store = Object.assign({ accounts: [], selected: null }, loadStore());
 // ältere Speicherstände übernehmen (früher: testVersions an/aus)
@@ -183,6 +184,24 @@ const bridgeRoutes = {
   },
 };
 
+// Minecraft-Option „Einfarbiges Logo“ (schwarzer Ladebildschirm) in options.txt setzen, Rest unverändert lassen.
+async function applyGameOptions() {
+  const file = path.join(GAME_ROOT, 'options.txt');
+  let lines = [];
+  try { lines = (await fs.promises.readFile(file, 'utf8')).split(/\r?\n/); } catch { /* erster Start */ }
+  const set = { darkMojangStudiosBackground: store.settings.darkLoading ? 'true' : 'false' };
+  const done = new Set();
+  lines = lines.map((l) => {
+    const k = l.split(':', 1)[0];
+    if (k in set) { done.add(k); return `${k}:${set[k]}`; }
+    return l;
+  });
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  for (const [k, v] of Object.entries(set)) if (!done.has(k)) lines.push(`${k}:${v}`);
+  await fs.promises.mkdir(GAME_ROOT, { recursive: true });
+  await fs.promises.writeFile(file, lines.join('\n') + '\n');
+}
+
 // Datei für Loothub+: Version, Verbindung und Hotkeys (wird bei jedem Start neu geschrieben).
 async function writeGameLink(b) {
   const dir = path.join(GAME_ROOT, 'config', 'loothub');
@@ -292,6 +311,7 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     currentAccount = { name: mc.profile.name, uuid: mc.profile.id };
     const link = await bridge.start(bridgeRoutes);
     await writeGameLink(link);
+    await applyGameOptions();
 
     log('Lade Minecraft-Dateien …');
     const client = new Client();
