@@ -1,9 +1,11 @@
-# Baut den Lootlauncher und veröffentlicht ihn als GitHub-Release,
-# sobald ein Versions-Tag (z. B. v0.3.0) gepusht wird.
+# Baut den Lootlauncher und veröffentlicht ihn als GitHub-Release.
+# Start: auf GitHub unter Actions → Release → „Run workflow“ (oder per Tag-Push v*).
+# Version und Tag kommen aus package.json (z. B. 0.4.0 → v0.4.0).
 # Der installierte Launcher findet das neue Release dann automatisch.
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 

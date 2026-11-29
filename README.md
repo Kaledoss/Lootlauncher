@@ -29,11 +29,10 @@ Windows-Version bauen: `npm run dist` (Ergebnis in `dist/`).
 
 ## Neue Launcher-Version veröffentlichen
 
-1. Einmalig: öffentliches GitHub-Repo `Kaledoss/Lootlauncher` anlegen und dieses Projekt hochladen.
-2. In `package.json` die `version` erhöhen (z. B. `0.3.1`) und committen.
-3. Tag pushen: `git tag v0.3.1` und `git push --tags`.
-4. GitHub Actions baut die `Lootlauncher.exe` und legt das Release an.
-5. Installierte Launcher finden das Update beim nächsten Start, laden es im Hintergrund
+1. In `package.json` die `version` erhöhen (z. B. `0.3.1`) und committen.
+2. Auf GitHub unter **Actions → Release → Run workflow** starten (alternativ Tag `v0.3.1` pushen).
+3. GitHub Actions baut die `Lootlauncher.exe` und legt das Release `v<version>` an.
+4. Installierte Launcher finden das Update beim nächsten Start, laden es im Hintergrund
    und zeigen oben rechts „Jetzt neu starten“.
 
 Das Release-Tag muss die Version enthalten (`v0.3.1`) und eine `.exe` angehängt haben.
