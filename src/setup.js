@@ -146,11 +146,16 @@ const BUILTIN_MODS = [
   { slug: 'sodium', match: matcher('sodium', ['sodium-extra']), label: 'Sodium' },
   { slug: 'sodium-extra', match: matcher('sodium-extra'), label: 'Sodium Extra' },
   { slug: 'iris', match: matcher('iris'), label: 'Iris Shaders' },
+  // Bau-Mods (abschaltbar): MaLiLib ist Voraussetzung für Litematica und den Printer
+  { slug: 'malilib', match: matcher('malilib'), label: 'MaLiLib', group: 'build' },
+  { slug: 'litematica', match: matcher('litematica', ['litematica-printer']), label: 'Litematica', group: 'build' },
+  { slug: 'litematica-printer', match: matcher('litematica-printer'), label: 'Litematica Printer', group: 'build' },
 ];
+const activeMods = (opts = {}) => BUILTIN_MODS.filter((m) => m.group !== 'build' || opts.build !== false);
 
-async function ensureBuiltinMods(modsDir, log) {
+async function ensureBuiltinMods(modsDir, log, opts = {}) {
   const results = [];
-  for (const m of BUILTIN_MODS) {
+  for (const m of activeMods(opts)) {
     try {
       results.push(await ensureModrinth(modsDir, m.slug, m.match, m.label, log));
     } catch (e) {
@@ -163,11 +168,49 @@ async function ensureBuiltinMods(modsDir, log) {
 }
 
 // Sind Fabric API, Sodium und Iris schon im mods-Ordner?
-function builtinModsPresent(modsDir) {
+function builtinModsPresent(modsDir, opts = {}) {
   try {
     const files = fs.readdirSync(modsDir).filter((f) => f.toLowerCase().endsWith('.jar'));
-    return BUILTIN_MODS.every((m) => files.some((f) => m.match(f)));
+    return activeMods(opts).every((m) => files.some((f) => m.match(f)));
   } catch { return false; }
+}
+
+// Bau-Mods (Litematica, Printer, MaLiLib) an- oder ausschalten – wie bei Loothub+ per Endung .disabled.
+async function setBuildModsEnabled(modsDir, enabled) {
+  if (!fs.existsSync(modsDir)) return;
+  const build = BUILTIN_MODS.filter((m) => m.group === 'build');
+  for (const f of await fsp.readdir(modsDir)) {
+    if (!build.some((m) => m.match(f))) continue;
+    if (!enabled && /\.jar$/i.test(f)) {
+      await fsp.rm(path.join(modsDir, f + '.disabled'), { force: true });
+      await fsp.rename(path.join(modsDir, f), path.join(modsDir, f + '.disabled'));
+    } else if (enabled && /\.jar\.disabled$/i.test(f)) {
+      const target = path.join(modsDir, f.replace(/\.disabled$/i, ''));
+      if (fs.existsSync(target)) await fsp.rm(path.join(modsDir, f), { force: true });
+      else await fsp.rename(path.join(modsDir, f), target);
+    }
+  }
+}
+
+// Printer-Einstellungen nach OPSUCHT-Regelwerk (§5.10.8): Intervall mindestens 20, Reichweite höchstens 3.
+// Stehen in config/litematica.json unter „Generic“. Strengere eigene Werte (z. B. Intervall 30) bleiben erhalten.
+const PRINTER_MIN_INTERVAL = 20;
+const PRINTER_MAX_RANGE = 3;
+async function applyPrinterRules(root) {
+  const file = path.join(root, 'config', 'litematica.json');
+  let cfgJson = {};
+  try { cfgJson = JSON.parse(await fsp.readFile(file, 'utf8')); } catch { cfgJson = {}; }
+  if (!cfgJson || typeof cfgJson !== 'object') cfgJson = {};
+  const g = cfgJson.Generic && typeof cfgJson.Generic === 'object' ? cfgJson.Generic : {};
+  const interval = Number(g.printingInterval);
+  const range = Number(g.printingRange);
+  g.printingInterval = Number.isFinite(interval) ? Math.max(Math.round(interval), PRINTER_MIN_INTERVAL) : PRINTER_MIN_INTERVAL;
+  g.printingRange = Number.isFinite(range) ? Math.min(range, PRINTER_MAX_RANGE) : PRINTER_MAX_RANGE;
+  if (g.printingRange < 2.5) g.printingRange = 2.5; // kleinster Wert, den der Printer annimmt
+  cfgJson.Generic = g;
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, JSON.stringify(cfgJson, null, 2));
+  return { interval: g.printingInterval, range: g.printingRange };
 }
 
 // Loothub+ an- oder ausschalten: deaktivierte Datei bekommt die Endung .disabled,
@@ -254,7 +297,7 @@ function installedLoothub(modsDir) {
 
 // Gibt es Updates? Prüft nur, lädt nichts. Was noch gar nicht installiert ist, zählt nicht als Update
 // (das installiert „Spielen“ ohnehin). Ergebnis: Liste wie ["Loothub+ 1.1.3", "Sodium 0.6.14"].
-async function checkUpdates(root, { loothub = true, loothubChoice = 'latest' } = {}) {
+async function checkUpdates(root, { loothub = true, loothubChoice = 'latest', build = true } = {}) {
   const modsDir = path.join(root, 'mods');
   const items = [];
   const jobs = [];
@@ -268,7 +311,7 @@ async function checkUpdates(root, { loothub = true, loothubChoice = 'latest' } =
 
   let files = [];
   try { files = fs.readdirSync(modsDir); } catch { /* noch nichts installiert */ }
-  for (const m of BUILTIN_MODS) {
+  for (const m of activeMods({ build })) {
     jobs.push((async () => {
       if (!files.some((f) => m.match(f) && f.toLowerCase().endsWith('.jar'))) return;
       const { v, f } = await latestModrinth(m.slug, m.label);
@@ -291,7 +334,7 @@ async function checkUpdates(root, { loothub = true, loothubChoice = 'latest' } =
 }
 
 module.exports = {
-  checkUpdates,
+  checkUpdates, setBuildModsEnabled, applyPrinterRules,
   ensureJava, ensureFabric, ensureBuiltinMods, ensureLoothub, listLoothubVersions,
   setLoothubEnabled, installedLoothub, installedFabric, builtinModsPresent,
 };

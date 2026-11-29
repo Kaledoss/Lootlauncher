@@ -24,13 +24,15 @@ function render(s) {
   const lh = !s.settings.loothub ? 'Loothub+ aus'
     : `Loothub+ ${s.loothubVersion || '(wird beim Start installiert)'}`;
   const sh = s.shader ? `Shader: ${prettyShader(s.shader)}` : 'Shader aus';
-  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · ${sh} · ${lh}`;
+  const bm = s.settings.buildMods ? ' · Litematica' : '';
+  $('version').textContent = `Minecraft ${s.mcVersion} · Fabric · ${sh}${bm} · ${lh}`;
 
   $('loothub').value = s.settings.loothub ? 'on' : 'off';
   $('loothub-version').disabled = !s.settings.loothub;
   $('ram').value = String(s.settings.ramMb);
   $('join').value = s.settings.autoJoin ? 'yes' : 'no';
   $('dark').value = s.settings.darkLoading ? 'on' : 'off';
+  $('build').value = s.settings.buildMods ? 'on' : 'off';
   renderHotkeys();
   setRunning(s.running);
 }
@@ -120,6 +122,7 @@ document.addEventListener('keydown', (e) => {
 const save = (settings) => run(() => window.loot.saveSettings({ settings }));
 $('loothub').onchange = (e) => save({ loothub: e.target.value === 'on' });
 $('loothub-version').onchange = (e) => save({ loothubVersion: e.target.value });
+$('build').onchange = (e) => save({ buildMods: e.target.value === 'on' });
 $('dark').onchange = (e) => save({ darkLoading: e.target.value === 'on' });
 $('ram').onchange = (e) => save({ ramMb: Number(e.target.value) });
 $('join').onchange = (e) => save({ autoJoin: e.target.value === 'yes' });

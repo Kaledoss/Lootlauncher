@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = {
   launcherVersion: 'latest', // 'latest' | 'latest-test' | Tag
   hotkeys: hotkeys.defaults(),
   darkLoading: true, // schwarzer statt roter Mojang-Ladebildschirm
+  buildMods: true, // Litematica + Printer (Printer nach OPSUCHT-Regelwerk eingestellt)
 };
 let store = Object.assign({ accounts: [], selected: null }, loadStore());
 // ältere Speicherstände übernehmen (früher: testVersions an/aus)
@@ -123,7 +124,10 @@ ipcMain.handle('settings', async (_e, s) => {
   if (s.settings && 'loothub' in s.settings && !running) {
     await setup.setLoothubEnabled(path.join(GAME_ROOT, 'mods'), store.settings.loothub);
   }
-  if (s.settings && ('loothub' in s.settings || 'loothubVersion' in s.settings)) checkModUpdates();
+  if (s.settings && 'buildMods' in s.settings && !running) {
+    await setup.setBuildModsEnabled(path.join(GAME_ROOT, 'mods'), store.settings.buildMods);
+  }
+  if (s.settings && ['loothub', 'loothubVersion', 'buildMods'].some((k) => k in s.settings)) checkModUpdates();
   // Andere Launcher-Version gewählt → sofort holen und neu starten (nicht während Minecraft läuft).
   if (s.settings && 'launcherVersion' in s.settings && !running) checkLauncherUpdate(true);
   return publicState();
@@ -251,7 +255,7 @@ let updateCheck = null;
 function checkModUpdates() {
   if (updateCheck) return updateCheck;
   updateCheck = setup.checkUpdates(GAME_ROOT, {
-    loothub: store.settings.loothub, loothubChoice: store.settings.loothubVersion,
+    loothub: store.settings.loothub, loothubChoice: store.settings.loothubVersion, build: store.settings.buildMods,
   }).then((r) => {
     updateInfo = { checked: true, items: r.items };
     send('updates', updateInfo);
@@ -292,7 +296,13 @@ ipcMain.handle('play', async (_e, { update = true } = {}) => {
     // Fabric + eingebaute Mods: mit Update immer prüfen, ohne Update nur wenn etwas fehlt.
     let fabricId = update ? null : setup.installedFabric(GAME_ROOT);
     if (!fabricId) fabricId = (await setup.ensureFabric(GAME_ROOT, log)).id;
-    if (update || !setup.builtinModsPresent(modsDir)) await setup.ensureBuiltinMods(modsDir, log);
+    const modOpts = { build: store.settings.buildMods };
+    await setup.setBuildModsEnabled(modsDir, store.settings.buildMods);
+    if (update || !setup.builtinModsPresent(modsDir, modOpts)) await setup.ensureBuiltinMods(modsDir, log, modOpts);
+    if (store.settings.buildMods) {
+      const pr = await setup.applyPrinterRules(GAME_ROOT);
+      log(`Printer nach OPSUCHT-Regeln: Intervall ${pr.interval}, Reichweite ${pr.range}`);
+    }
 
     await setup.setLoothubEnabled(modsDir, store.settings.loothub);
     if (store.settings.loothub) {
