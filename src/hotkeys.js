@@ -7,6 +7,7 @@ const ACTIONS = [
   { id: 'open_friends', label: 'Freundesliste öffnen', default: 'key.keyboard.o' },
   { id: 'toggle_shader', label: 'Shader an/aus', default: null },
   { id: 'focus_launcher', label: 'Lootlauncher nach vorn holen', default: null },
+  { id: 'zoom', label: 'Zoom (halten)', default: 'key.keyboard.c' },
 ];
 
 const defaults = () => Object.fromEntries(ACTIONS.map((a) => [a.id, a.default]));
