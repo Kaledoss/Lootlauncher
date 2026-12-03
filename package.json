@@ -1,7 +1,7 @@
 {
   "name": "lootlauncher",
   "productName": "Lootlauncher",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Minecraft-Launcher für Loothub+ auf OPSUCHT",
   "main": "src/main.js",
   "scripts": {
