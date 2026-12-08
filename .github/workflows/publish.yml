@@ -1,0 +1,30 @@
+# Veröffentlicht eine neue Version: Der Build schiebt die fertige Lootlauncher.exe (in Teilen) auf den
+# Zweig „incoming“, dieser Lauf setzt sie zusammen und macht daraus das Release.
+name: publish
+on:
+  push:
+    branches: [incoming]
+permissions:
+  contents: write
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: incoming
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          source meta.env   # VERSION, PRE (true|false)
+          cat Lootlauncher.exe.part* > Lootlauncher.exe
+          ls -l Lootlauncher.exe
+          FLAGS=""
+          [ "$PRE" = "true" ] && FLAGS="--prerelease --latest=false"
+          gh release create "v$VERSION" Lootlauncher.exe -R "${{ github.repository }}" --target main $FLAGS \
+            --title "Lootlauncher $VERSION" --notes "Lootlauncher $VERSION – aktualisiert sich automatisch."
