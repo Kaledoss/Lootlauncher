@@ -26,5 +26,8 @@ jobs:
           ls -l Lootlauncher.exe
           FLAGS=""
           [ "$PRE" = "true" ] && FLAGS="--prerelease --latest=false"
-          gh release create "v$VERSION" Lootlauncher.exe -R "${{ github.repository }}" --target main $FLAGS \
+          ASSETS="Lootlauncher.exe"
+          # kleiner Setup-Download (passt in Discord), falls mitgeliefert
+          [ -f Lootlauncher_Setup.exe ] && ASSETS="$ASSETS Lootlauncher_Setup.exe"
+          gh release create "v$VERSION" $ASSETS -R "${{ github.repository }}" --target main $FLAGS \
             --title "Lootlauncher $VERSION" --notes "Lootlauncher $VERSION – aktualisiert sich automatisch."
